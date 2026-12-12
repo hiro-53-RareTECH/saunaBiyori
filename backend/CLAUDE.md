@@ -39,13 +39,19 @@
 - テスト: `docker compose exec backend ./gradlew test`
 - テスト1件: `docker compose exec backend ./gradlew test --tests '*SaunaRecordServiceTest'`
 
+## Spring Boot 4 の注意
+- スターターが機能ごとに分かれた（例: `spring-boot-starter-webmvc`、`spring-boot-starter-flyway`。テスト用は `spring-boot-starter-webmvc-test` など）
+- 一部のプロパティ名が変わった（例: エラーレスポンスは `server.error.*` ではなく `spring.web.error.*`）。効かないときは新しい名前を確認する
+- `@AutoConfigureMockMvc` は `org.springframework.boot.webmvc.test.autoconfigure` パッケージ
+
 ## Dockerfile
 - 1つのファイルでステージを分ける：`dev`（JDK。bootRun）、`build`（bootJar）、`prod`（JRE で jar を実行。本番・ECS 用）
 - Java のバージョンは Dockerfile のベースイメージと Gradle のツールチェーンで同じものにする
 
 ## ローカル（compose）の接続先
 - DB: `jdbc:postgresql://db:5432/sauna`、テストは `sauna_test`
-- S3（MinIO）: Spring からは `S3_ENDPOINT=http://minio:9000`。署名付きURLは `S3_PUBLIC_ENDPOINT=http://localhost:9000` で作る（ブラウザは `minio` という名前を解決できないため）。本番ではどちらも未設定で、AWS の標準のエンドポイントを使う
+- S3（compose の `s3` サービス。中身は SeaweedFS）: Spring からは `S3_ENDPOINT=http://s3:9000`。署名付きURLは `S3_PUBLIC_ENDPOINT=http://localhost:9000` で作る（ブラウザは `s3` という名前を解決できないため）。キーは `S3_ACCESS_KEY`・`S3_SECRET_KEY`（ローカル専用）。パス形式（`forcePathStyle`）でアクセスする。本番ではどれも未設定で、AWS の標準のエンドポイントとタスクロールの認証情報を使う
+- 設定は `application.yml` の `app.s3.*`（region、bucket、endpoint、public-endpoint）
 - Cognito: `.env` の `USER_POOL_ID` から issuer-uri を組み立てる。AWS の認証情報は不要
 
 ## テスト

@@ -112,6 +112,6 @@ VPC: 10.0.0.0/16
 - AWS Budgets で予算アラートを設定する
 
 ## ローカル開発
-- 開発環境もすべて Docker コンテナ（db、minio、backend、frontend）。詳細は docs/dev-environment.md
+- 開発環境もすべて Docker コンテナ（db、s3（S3 互換の SeaweedFS）、backend、frontend）。詳細は docs/dev-environment.md
 - frontend・backend の Dockerfile は開発用（dev）と本番用（prod）のステージを持ち、ECS では prod ステージのイメージを使う
 - Cognito はローカルで再現できないので、AWS 上の dev 用ユーザープールを使う

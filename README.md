@@ -10,18 +10,19 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
 1. リポジトリを取得する
    ```
    git clone <リポジトリのURL>
-   cd sauna-app
+   cd saunaBiyori
    ```
 2. 設定ファイルを作る
    ```
    cp .env.example .env
    ```
    `.env` に、開発者から共有された Cognito の dev 用 ID（`USER_POOL_ID`、`USER_POOL_CLIENT_ID`）を記入します。
+   （`.env` がなくても起動はできますが、ログイン・新規登録には Cognito の ID が必要です）
 3. 起動する（初回はイメージの作成に数分かかります）
    ```
    docker compose up --build
    ```
-4. ブラウザで http://localhost:5173 を開く
+4. ブラウザで http://localhost:5173 を開く（API のヘルスチェックは http://localhost:8080/actuator/health）
 5. 「新規登録」からアカウントを作る（実在するメールアドレスに確認コードが届きます）
 
 止めるときは `Ctrl + C` のあと `docker compose down`。データも消すときは `docker compose down -v`。
@@ -34,7 +35,8 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
 ## 困ったとき
 | 症状 | 対処 |
 |---|---|
-| ポートが使われていると出る | 5173、8080、5432、9000、9001 を使っている他のアプリを止める |
+| ポートが使われていると出る | 5173、8080、5432、9000（prod-like では 8081 も）を使っている他のアプリを止める |
+| 初回の起動が終わらない | 初回は Gradle・npm の依存ライブラリのダウンロードに数分かかります。`docker compose logs -f backend` で進み具合を確認 |
 | 画面は出るが API がエラー | `docker compose logs backend` でエラーを確認 |
 | 最初からやり直したい | `docker compose down -v` → `docker compose up --build` |
 
