@@ -1,0 +1,51 @@
+@import 'tailwindcss';
+@import '@fontsource/zen-maru-gothic/500.css';
+@import '@fontsource/zen-maru-gothic/700.css';
+@import '@fontsource/zen-kaku-gothic-new/400.css';
+@import '@fontsource/zen-kaku-gothic-new/500.css';
+@import '@fontsource/zen-kaku-gothic-new/700.css';
+
+/*
+ * デザイントークン（docs/screens/*.png から作成）
+ * 使い方: bg-cream、text-ink、bg-primary、border-line、font-heading など
+ */
+@theme {
+  /* 色 */
+  --color-cream: #faf5ec; /* 画面の背景 */
+  --color-surface: #ffffff; /* カード・入力欄 */
+  --color-ink: #3b2f2a; /* 本文の文字 */
+  --color-muted: #8c7d70; /* 補足の文字・プレースホルダー */
+  --color-line: #eadfcf; /* 枠線 */
+  --color-primary: #d98a55; /* メインのボタン */
+  --color-primary-dark: #c0643a; /* リンク・枠線ボタンの文字 */
+  --color-primary-soft: #f6e3d3; /* アイコンの背景・チップ */
+  --color-accent: #6fa79e; /* ティール（湯気・アイコン） */
+  --color-danger: #c8684f; /* 削除の OK ボタン */
+  --color-danger-soft: #f8e1da;
+
+  /* フォント: 見出しは Zen Maru Gothic、本文は Zen Kaku Gothic New */
+  --font-heading: 'Zen Maru Gothic', sans-serif;
+  --font-body: 'Zen Kaku Gothic New', sans-serif;
+
+  /* 角丸・影 */
+  --radius-card: 1.25rem;
+  --radius-field: 0.875rem;
+  --shadow-card: 0 4px 16px rgb(59 47 42 / 0.06);
+  --shadow-button: 0 6px 16px rgb(217 138 85 / 0.35);
+}
+
+@layer base {
+  html {
+    background-color: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    font-weight: 700;
+  }
+}

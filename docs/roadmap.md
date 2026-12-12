@@ -3,13 +3,13 @@
 上から順に1つずつ、DB・API・画面・テストまで完成させる。終わったらチェックを付ける。
 
 ## 0. 土台
-- [ ] モノレポの作成（frontend / backend / infra / docs）、.gitignore、.env.example
-- [ ] frontend・backend の Dockerfile（dev / build / prod ステージ。Java・Node は LTS で固定）
-- [ ] compose.yaml（db、minio、minio-init、backend、frontend。healthcheck、ボリューム、prod-like プロファイル）
-- [ ] `docker compose up --build` だけで画面と API が動くことを確認し、README.md の手順で起動できるか確かめる
-- [ ] backend: Spring Boot のひな形、Flyway の V1__init.sql（docs/er.md の全テーブル）、ヘルスチェック
-- [ ] frontend: Vite + React + TypeScript、ESLint、Vitest、React Router、TanStack Query、Viteのproxy
-- [ ] 共通のデザイン（色・フォント・ボタン・入力欄）を docs/screens/*.png から作る
+- [x] モノレポの作成（frontend / backend / infra / docs）、.gitignore、.env.example
+- [x] frontend・backend の Dockerfile（dev / build / prod ステージ。Java・Node は LTS で固定）
+- [x] compose.yaml（db、s3、s3-init、backend、frontend。healthcheck、ボリューム、prod-like プロファイル）
+- [x] `docker compose up --build` だけで画面と API が動くことを確認し、README.md の手順で起動できるか確かめる
+- [x] backend: Spring Boot のひな形、Flyway の V1__init.sql（docs/er.md の全テーブル）、ヘルスチェック
+- [x] frontend: Vite + React + TypeScript、ESLint、Vitest、React Router、TanStack Query、Viteのproxy
+- [x] 共通のデザイン（色・フォント・ボタン・入力欄）を docs/screens/*.png から作る（Tailwind の `@theme`。確認用の仮画面は 1章で Start に置き換える）
 
 ## 1. 認証
 - [ ] infra: dev 用の Cognito ユーザープールだけ先に作る
@@ -25,7 +25,7 @@
 - [ ] お気に入り（PUT / DELETE）
 
 ## 3. 写真
-- [ ] 署名付きURLの発行と完了確認（ローカルは MinIO）
+- [ ] 署名付きURLの発行と完了確認（ローカルは compose の s3 サービス＝SeaweedFS）
 - [ ] 作成・編集画面の写真選択、並び替え、サムネイル
 - [ ] 一覧・閲覧での表示（署名付きURL）
 - [ ] 削除時の S3 オブジェクト削除、使われなかった写真の定期削除

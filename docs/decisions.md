@@ -27,3 +27,7 @@
 | 21 | 開発環境も frontend・backend をコンテナで動かす | レビュー者が Docker だけで確認できる。Java・Node のバージョンを Dockerfile で固定し、ホストの環境の違いをなくす |
 | 22 | Dockerfile は1つにして dev / prod のステージに分ける | 開発と本番でベースイメージのバージョンをそろえやすい |
 | 23 | DB のテストは Testcontainers ではなく compose の db（sauna_test）を使う | コンテナ内からさらにコンテナを起動する設定が不要になる |
+| 24 | ローカルの S3 互換ストレージは MinIO ではなく SeaweedFS。サービス名は製品名に依存しない `s3`、バケット作成は `amazon/aws-cli` の s3-init | MinIO は 2025-10 に無償版の Docker イメージの配布をやめ、2025-12 にメンテナンスモードになった（公式タグも取得できない）。SeaweedFS と RustFS を実際に動かして比べた（環境変数でのキー設定、aws-cli でのバケット作成、署名付き PUT・GET、CORS のプリフライト、HeadObject、DeleteObject）。どちらも条件を満たしたが、SeaweedFS は CORS を AWS と同じ PutBucketCors でバケットに設定でき、本番（CDK でバケットに CORS を設定）と同じ仕組みになる。また許可しないオリジンのプリフライトや改ざんした署名に AWS と同じく 403 を返す（RustFS は 200・400）。開発の歴史も長い（RustFS は 2026 年に 1.0） |
+| 25 | prod-like プロファイルでは、ALB の代わりにリバースプロキシ（nginx、`alb` サービス）を置く | 本番の nginx は `/api/` を扱わない（ALB が振り分ける）ため、そのままでは画面から API に届かない。本番用の nginx.conf を変えずに、ALB のリスナールール（`/api/*` → Spring、それ以外 → nginx）を再現する |
+| 26 | スタイルは Tailwind CSS（v4）。デザインの色・フォント・角丸・影は `src/index.css` の `@theme` にトークンとしてまとめる | トークンを1か所で管理でき、部品のクラスからデザインの意図が読める。CSS ファイルの命名や詳細度に悩まずに済む |
+| 27 | TypeScript は 7 ではなく 6.0 系に固定 | typescript-eslint（8.75）が TypeScript 6.1 未満にしか対応していないため。対応したら上げる |

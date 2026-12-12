@@ -19,6 +19,22 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
   - `docs/decisions.md` 設計上の決定事項とその理由
   - `docs/roadmap.md` 実装の順番と進捗
 
+## バージョン（2026-12 に決定。変えるときは Dockerfile・compose.yaml・この表を同時に更新する）
+| 対象 | バージョン | 固定している場所 |
+|---|---|---|
+| Java | 25（Eclipse Temurin、LTS） | `backend/Dockerfile`（`eclipse-temurin:25.0.5.1_2-jdk-noble` / `-jre-noble`）、`build.gradle.kts` の toolchain |
+| Spring Boot | 4.2.0 | `backend/build.gradle.kts` |
+| Gradle | 9.9.4 | `backend/gradle/wrapper/gradle-wrapper.properties` |
+| Node.js | 26（Active LTS） | `frontend/Dockerfile`（`node:26.15.0-trixie-slim`） |
+| TypeScript | 6.0 系（typescript-eslint が 7 に未対応のため） | `frontend/package.json` |
+| React / Vite / Tailwind CSS | 19 / 8 / 4 | `frontend/package-lock.json` |
+| PostgreSQL | 18（RDS と同じメジャーバージョン） | `compose.yaml`（`postgres:18.7-alpine3.25`） |
+| nginx | 1.30（stable） | `frontend/Dockerfile`、`compose.yaml`（`nginx:1.30.9-alpine`） |
+| S3 互換（ローカル） | SeaweedFS 4.57 | `compose.yaml`（`chrislusf/seaweedfs:4.57`） |
+| AWS CLI（s3-init） | 2.43.7 | `compose.yaml`（`amazon/aws-cli:2.43.7`） |
+
+イメージのタグに `latest` は使わない。
+
 ## よく使うコマンド
 開発環境はすべて Docker コンテナ（docs/dev-environment.md）。Java・Node はホストのものを使わず、必ずコンテナ内で実行する。
 - 全部起動: `docker compose up -d --build`（画面 http://localhost:5173、API http://localhost:8080）

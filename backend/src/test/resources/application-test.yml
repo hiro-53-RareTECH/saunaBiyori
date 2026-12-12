@@ -1,0 +1,6 @@
+# テストは compose の db サービスのテスト用DB sauna_test を使う（Testcontainers・H2 は使わない）
+spring:
+  datasource:
+    url: ${TEST_DB_URL:jdbc:postgresql://db:5432/sauna_test}
+    username: ${DB_USERNAME:sauna}
+    password: ${DB_PASSWORD:sauna}

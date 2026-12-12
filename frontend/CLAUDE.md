@@ -16,6 +16,9 @@
 - `dangerouslySetInnerHTML` は使わない（感想などの入力値を表示するため）
 - ログアウト時は TanStack Query のキャッシュを `queryClient.clear()` で消してから `/` へ移動する
 - スマホ幅（390px）を基準にデザインする。見た目は docs/screens/*.png に合わせる
+- スタイルは Tailwind CSS（v4）。色・フォント・角丸・影は `src/index.css` の `@theme` のトークン（`bg-primary`、`text-ink`、`border-line`、`font-heading`、`rounded-card` など）を使い、色コードを直接書かない
+- 共通部品（`src/components/`）: `Button`（primary / secondary / danger）、`TextField`、`PasswordField`、`BackButton`、`AppLogo`、`PageLayout`。画面ではまずこれを使う
+- `src/pages/DesignPreview.tsx` は 0章の確認用の仮画面。1章で `/` を Start 画面にしたら削除する
 
 ## 写真アップロードの手順（docs/api.md の写真関連）
 1. ファイル選択時に `POST /api/photos/upload-url` → `{photoId, uploadUrl}`
