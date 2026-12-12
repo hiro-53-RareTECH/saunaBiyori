@@ -13,3 +13,11 @@ dist/
 build/
 .gradle/
 cdk.out/
+coverage/
+*.tsbuildinfo
+
+# ログ・エディタ
+*.log
+.idea/
+*.iml
+.DS_Store
