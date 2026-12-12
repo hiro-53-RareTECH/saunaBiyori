@@ -1,0 +1,6 @@
+# docker compose（backend サービス）で使う設定
+spring:
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://db:5432/sauna}
+    username: ${DB_USERNAME:sauna}
+    password: ${DB_PASSWORD:sauna}

@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: sauna-biyori
+  web:
+    error:
+      # エラーレスポンスにスタックトレースを含めない（DevTools の既定値 always を上書き）
+      include-stacktrace: never
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+
+server:
+  port: 8080
+  shutdown: graceful
+  # ALB の後ろで動くため X-Forwarded-* を信頼する
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+
+# S3（ローカルは compose の s3 サービス。本番では endpoint を設定せず AWS の標準エンドポイントを使う）
+app:
+  s3:
+    region: ${S3_REGION:ap-northeast-1}
+    bucket: ${S3_BUCKET:sauna-photos}
+    endpoint: ${S3_ENDPOINT:}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:}
