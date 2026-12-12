@@ -24,3 +24,6 @@
 | 18 | RDS はマルチAZ、ECS タスクは 1a・1c に分散 | 可用性・耐障害性を学ぶため |
 | 19 | 機密情報は Secrets Manager で管理し自動ローテーション | イメージやタスク定義に平文で持たせない |
 | 20 | ALB に WAF と ACM を関連付け、TLS は ALB で終端 | 不正なリクエストを入口で止める |
+| 21 | 開発環境も frontend・backend をコンテナで動かす | レビュー者が Docker だけで確認できる。Java・Node のバージョンを Dockerfile で固定し、ホストの環境の違いをなくす |
+| 22 | Dockerfile は1つにして dev / prod のステージに分ける | 開発と本番でベースイメージのバージョンをそろえやすい |
+| 23 | DB のテストは Testcontainers ではなく compose の db（sauna_test）を使う | コンテナ内からさらにコンテナを起動する設定が不要になる |

@@ -13,19 +13,22 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
   - `docs/er.md` テーブル定義 ※正
   - `docs/screens.md` 画面一覧・画面遷移・画面ごとの使用API
   - `docs/screens/*.png` 画面デザインのスクリーンショット
+  - `docs/dev-environment.md` 開発環境（docker compose のサービス、Dockerfile のステージ）
   - `docs/architecture.md` AWS構成（図は `docs/aws/aws-architecture.drawio`）
+- `README.md` レビュー者向けの起動手順。起動方法を変えたら README も更新する
   - `docs/decisions.md` 設計上の決定事項とその理由
   - `docs/roadmap.md` 実装の順番と進捗
 
 ## よく使うコマンド
-- ローカルのDB・S3互換ストレージ起動: `docker compose up -d`
-- フロント起動: `cd frontend && npm run dev`（http://localhost:5173、`/api` はViteのproxyでSpringへ）
-- フロント確認: `cd frontend && npm run lint && npm run typecheck && npm test`
-- バック起動: `cd backend && ./gradlew bootRun --args='--spring.profiles.active=local'`
-- バック確認: `cd backend && ./gradlew test`
-- バックのテスト1件だけ: `cd backend && ./gradlew test --tests '*SaunaRecordControllerTest'`
-- 本番と同じコンテナで確認: `docker compose --profile prod-like up --build`（nginx + Spring）
-- インフラ差分確認: `cd infra && npx cdk diff -c env=dev`
+開発環境はすべて Docker コンテナ（docs/dev-environment.md）。Java・Node はホストのものを使わず、必ずコンテナ内で実行する。
+- 全部起動: `docker compose up -d --build`（画面 http://localhost:5173、API http://localhost:8080）
+- フロント確認: `docker compose exec frontend npm run lint && docker compose exec frontend npm run typecheck && docker compose exec frontend npm test`
+- バック確認: `docker compose exec backend ./gradlew test`
+- バックのテスト1件だけ: `docker compose exec backend ./gradlew test --tests '*SaunaRecordControllerTest'`
+- パッケージ追加: `docker compose exec frontend npm install <名前>`（ホストで npm を実行しない）
+- ログ: `docker compose logs -f backend`
+- 本番と同じイメージで確認: `docker compose --profile prod-like up --build`（nginx + Spring の prod ステージ）
+- インフラ差分確認: `cd infra && npx cdk diff -c env=dev`（infra だけはホストの Node で実行）
 
 ## 全体の決まりごと
 - 仕様は `docs/api.md` と `docs/er.md` が正。実装と食い違ったら、勝手にどちらかを変えずに確認すること。仕様を変えたときはdocsも同じ変更で更新する
