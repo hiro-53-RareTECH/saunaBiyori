@@ -31,7 +31,16 @@ if echo "$changed" | grep -q '^frontend/' && [ -f frontend/package.json ]; then
 fi
 
 if echo "$changed" | grep -q '^backend/' && [ -f backend/gradlew ]; then
-  in_container backend ./gradlew -q compileJava compileTestJava 1>&2 || fail=1
+  # 起動中（healthy になる前）の backend では bootRun が依存ライブラリをダウンロードしている。
+  # ここで gradlew を動かすと Gradle のキャッシュのロックを取り合い、bootRun が失敗するのでスキップする
+  backend_id=$(docker compose ps -q backend 2>/dev/null)
+  backend_health=""
+  [ -n "$backend_id" ] && backend_health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{end}}' "$backend_id" 2>/dev/null)
+  if [ "$backend_health" = "starting" ]; then
+    echo "backend が起動中（healthy になる前）のため、backend の確認をスキップしました" 1>&2
+  else
+    in_container backend ./gradlew -q compileJava compileTestJava 1>&2 || fail=1
+  fi
 fi
 
 if echo "$changed" | grep -q '^infra/' && [ -f infra/tsconfig.json ]; then
