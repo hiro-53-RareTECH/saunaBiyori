@@ -112,6 +112,6 @@ VPC: 10.0.0.0/16
 - AWS Budgets で予算アラートを設定する
 
 ## ローカル開発
-- docker compose で PostgreSQL と MinIO（S3互換）を起動。フロントは Vite の開発サーバー（`/api` を Spring へ proxy）
-- 本番と同じ nginx のイメージを確認したいときは `docker compose --profile prod-like up`
+- 開発環境もすべて Docker コンテナ（db、minio、backend、frontend）。詳細は docs/dev-environment.md
+- frontend・backend の Dockerfile は開発用（dev）と本番用（prod）のステージを持ち、ECS では prod ステージのイメージを使う
 - Cognito はローカルで再現できないので、AWS 上の dev 用ユーザープールを使う

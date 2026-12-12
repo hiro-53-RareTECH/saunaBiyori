@@ -4,7 +4,9 @@
 
 ## 0. 土台
 - [ ] モノレポの作成（frontend / backend / infra / docs）、.gitignore、.env.example
-- [ ] docker compose（PostgreSQL、MinIO）
+- [ ] frontend・backend の Dockerfile（dev / build / prod ステージ。Java・Node は LTS で固定）
+- [ ] compose.yaml（db、minio、minio-init、backend、frontend。healthcheck、ボリューム、prod-like プロファイル）
+- [ ] `docker compose up --build` だけで画面と API が動くことを確認し、README.md の手順で起動できるか確かめる
 - [ ] backend: Spring Boot のひな形、Flyway の V1__init.sql（docs/er.md の全テーブル）、ヘルスチェック
 - [ ] frontend: Vite + React + TypeScript、ESLint、Vitest、React Router、TanStack Query、Viteのproxy
 - [ ] 共通のデザイン（色・フォント・ボタン・入力欄）を docs/screens/*.png から作る
@@ -34,8 +36,8 @@
 - [ ] メールアドレス変更（確認コード）、パスワード変更、ログアウト
 
 ## 5. AWSへのデプロイ
-- [ ] frontend: Dockerfile（マルチステージ）と nginx.conf（try_files、/healthz）
-- [ ] backend: Dockerfile、/actuator/health、ALB 配下の設定、DB認証情報のローテーション対応
+- [ ] frontend: nginx.conf（try_files、/healthz）と prod ステージの確認
+- [ ] backend: /actuator/health、ALB 配下の設定、DB認証情報のローテーション対応
 - [ ] docker compose の prod-like プロファイルで nginx + Spring を確認
 - [ ] infra: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）
 - [ ] infra: DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）

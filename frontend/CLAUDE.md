@@ -24,7 +24,7 @@
 4. 投稿時に `photoIds`（表示順。先頭がサムネイル）を送る
 
 ## 本番用コンテナ（nginx）
-- `Dockerfile` はマルチステージ：`node` イメージで `npm ci && npm run build` → `dist/` を `nginx` イメージにコピー
+- `Dockerfile` は1つで、ステージを分ける：`dev`（Vite の開発サーバー）、`build`（`npm ci && npm run build`）、`prod`（`dist/` を nginx にコピー）
 - `nginx.conf`
   - `try_files $uri /index.html;`（React Router の画面URLで再読み込みしても表示できるように）
   - `index.html` は `Cache-Control: no-cache`、`/assets/`（ハッシュ付き）は長期キャッシュ
@@ -32,10 +32,16 @@
   - `/api/` は nginx では扱わない（ALB が Spring へ振り分ける）
 - 環境変数（Cognito の ID）はビルド時に埋め込まれる。環境ごとにイメージをビルドする
 
-## コマンド
-- 起動: `npm run dev`
-- 確認: `npm run lint && npm run typecheck && npm test`
-- テスト1件: `npx vitest run src/pages/RecordList.test.tsx`
+## コマンド（すべてコンテナ内で実行。ホストで npm を使わない）
+- 起動: ルートで `docker compose up -d`（frontend サービスが `npm run dev -- --host 0.0.0.0` を実行）
+- 確認: `docker compose exec frontend npm run lint && docker compose exec frontend npm run typecheck && docker compose exec frontend npm test`
+- パッケージ追加: `docker compose exec frontend npm install <名前>`
+- テスト1件: `docker compose exec frontend npx vitest run src/pages/RecordList.test.tsx`
 
-## 環境変数（`.env.local`、キー名は `.env.example`）
-- `VITE_USER_POOL_ID`, `VITE_USER_POOL_CLIENT_ID`
+## 開発サーバーの設定（vite.config.ts）
+- `server.host: true`、`server.port: 5173`
+- `server.proxy['/api']` の転送先は `process.env.API_PROXY_TARGET ?? 'http://localhost:8080'`（compose では `http://backend:8080`）
+- `server.watch.usePolling: true`（コンテナのマウントで変更を検知するため）
+
+## 環境変数
+- ルートの `.env` の `USER_POOL_ID`・`USER_POOL_CLIENT_ID` を、compose が `VITE_USER_POOL_ID`・`VITE_USER_POOL_CLIENT_ID` として frontend コンテナに渡す

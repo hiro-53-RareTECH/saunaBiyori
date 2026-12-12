@@ -1,0 +1,43 @@
+# サウナ日和
+
+サウナに行った記録（施設名・訪問日・写真・評価・感想）を残す Web アプリです。
+React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cognito（認証）。
+
+## ローカルで動かす（レビューの方へ）
+
+必要なもの: Docker（Docker Desktop など）と Git だけです。Java や Node.js のインストールは不要です。
+
+1. リポジトリを取得する
+   ```
+   git clone <リポジトリのURL>
+   cd sauna-app
+   ```
+2. 設定ファイルを作る
+   ```
+   cp .env.example .env
+   ```
+   `.env` に、開発者から共有された Cognito の dev 用 ID（`USER_POOL_ID`、`USER_POOL_CLIENT_ID`）を記入します。
+3. 起動する（初回はイメージの作成に数分かかります）
+   ```
+   docker compose up --build
+   ```
+4. ブラウザで http://localhost:5173 を開く
+5. 「新規登録」からアカウントを作る（実在するメールアドレスに確認コードが届きます）
+
+止めるときは `Ctrl + C` のあと `docker compose down`。データも消すときは `docker compose down -v`。
+
+## 確認してほしいこと
+- 新規登録 → 確認コード → ログイン
+- サウナ記録の作成（写真つき）・一覧（並び替え・ページ送り）・閲覧・編集・削除・お気に入り
+- マイページ（プロフィール画像、ユーザー名の変更、ログアウト）
+
+## 困ったとき
+| 症状 | 対処 |
+|---|---|
+| ポートが使われていると出る | 5173、8080、5432、9000、9001 を使っている他のアプリを止める |
+| 画面は出るが API がエラー | `docker compose logs backend` でエラーを確認 |
+| 最初からやり直したい | `docker compose down -v` → `docker compose up --build` |
+
+## ドキュメント
+- 仕様: `docs/`（API: api.md、テーブル: er.md、画面: screens.md、開発環境: dev-environment.md、AWS: architecture.md）
+- Claude Code 向けの指示: `CLAUDE.md`

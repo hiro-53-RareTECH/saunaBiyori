@@ -33,12 +33,23 @@
 - 停止シグナルで処理中のリクエストを終えてから止まるよう `server.shutdown=graceful`
 - S3 へは VPC エンドポイント経由になる。リージョンは `ap-northeast-1` を明示する
 
-## コマンド
-- 起動: `./gradlew bootRun --args='--spring.profiles.active=local'`（先にルートで `docker compose up -d`）
-- テスト: `./gradlew test`
-- テスト1件: `./gradlew test --tests '*SaunaRecordServiceTest'`
+## コマンド（すべてコンテナ内で実行。ホストで gradlew を使わない）
+- 起動: ルートで `docker compose up -d`（backend サービスが `./gradlew bootRun` を profile `local` で実行）
+- コードを変えたら: `docker compose restart backend`（DevTools を入れてあれば `docker compose exec backend ./gradlew classes` でも反映）
+- テスト: `docker compose exec backend ./gradlew test`
+- テスト1件: `docker compose exec backend ./gradlew test --tests '*SaunaRecordServiceTest'`
+
+## Dockerfile
+- 1つのファイルでステージを分ける：`dev`（JDK。bootRun）、`build`（bootJar）、`prod`（JRE で jar を実行。本番・ECS 用）
+- Java のバージョンは Dockerfile のベースイメージと Gradle のツールチェーンで同じものにする
+
+## ローカル（compose）の接続先
+- DB: `jdbc:postgresql://db:5432/sauna`、テストは `sauna_test`
+- S3（MinIO）: Spring からは `S3_ENDPOINT=http://minio:9000`。署名付きURLは `S3_PUBLIC_ENDPOINT=http://localhost:9000` で作る（ブラウザは `minio` という名前を解決できないため）。本番ではどちらも未設定で、AWS の標準のエンドポイントを使う
+- Cognito: `.env` の `USER_POOL_ID` から issuer-uri を組み立てる。AWS の認証情報は不要
 
 ## テスト
-- Repository/DBが絡むテストは Testcontainers（PostgreSQL）を使う。H2は使わない（PostgreSQL固有の型・制約があるため）
+- Repository/DBが絡むテストは、compose の `db` サービスのテスト用DB `sauna_test` に接続する（コンテナの中からさらにコンテナを起動する Testcontainers は使わない）。CI では GitHub Actions の PostgreSQL サービスコンテナを使う
+- H2 は使わない（PostgreSQL 固有の型・制約があるため）
 - Controllerのテストは `@WebMvcTest` ＋ `jwt()`（spring-security-test）で認証済みリクエストを作る
 - 「他人の記録にアクセスすると404」のテストを機能ごとに必ず書く

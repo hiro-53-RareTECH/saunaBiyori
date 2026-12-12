@@ -2,8 +2,6 @@
   "permissions": {
     "allow": [
       "Bash(npm run *)",
-      "Bash(npx vitest *)",
-      "Bash(./gradlew *)",
       "Bash(docker compose *)",
       "Bash(npx cdk diff *)",
       "Bash(npx cdk synth *)",
@@ -28,7 +26,10 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check.sh" }
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/check.sh"
+          }
         ]
       }
     ]
