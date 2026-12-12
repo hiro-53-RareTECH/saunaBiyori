@@ -1,0 +1,44 @@
+# 実装の順番
+
+上から順に1つずつ、DB・API・画面・テストまで完成させる。終わったらチェックを付ける。
+
+## 0. 土台
+- [ ] モノレポの作成（frontend / backend / infra / docs）、.gitignore、.env.example
+- [ ] docker compose（PostgreSQL、MinIO）
+- [ ] backend: Spring Boot のひな形、Flyway の V1__init.sql（docs/er.md の全テーブル）、ヘルスチェック
+- [ ] frontend: Vite + React + TypeScript、ESLint、Vitest、React Router、TanStack Query、Viteのproxy
+- [ ] 共通のデザイン（色・フォント・ボタン・入力欄）を docs/screens/*.png から作る
+
+## 1. 認証
+- [ ] infra: dev 用の Cognito ユーザープールだけ先に作る
+- [ ] frontend: Amplify の設定、Start / Login / SignUp / SignUpConfirm、RequireAuth
+- [ ] backend: JWT 検証（SecurityConfig、JwtDecoder）、CurrentUserResolver
+- [ ] POST・GET /api/profile と ensureProfile()
+- [ ] PasswordReset / NewPassword / PasswordChanged
+
+## 2. サウナ記録（写真なし）
+- [ ] 作成（POST）と閲覧（GET /{id}）
+- [ ] 一覧（並び替え・ページ送り）
+- [ ] 編集（PUT）と削除（DELETE）
+- [ ] お気に入り（PUT / DELETE）
+
+## 3. 写真
+- [ ] 署名付きURLの発行と完了確認（ローカルは MinIO）
+- [ ] 作成・編集画面の写真選択、並び替え、サムネイル
+- [ ] 一覧・閲覧での表示（署名付きURL）
+- [ ] 削除時の S3 オブジェクト削除、使われなかった写真の定期削除
+
+## 4. マイページ
+- [ ] プロフィールの表示・編集、総記録数
+- [ ] プロフィール画像
+- [ ] メールアドレス変更（確認コード）、パスワード変更、ログアウト
+
+## 5. AWSへのデプロイ
+- [ ] frontend: Dockerfile（マルチステージ）と nginx.conf（try_files、/healthz）
+- [ ] backend: Dockerfile、/actuator/health、ALB 配下の設定、DB認証情報のローテーション対応
+- [ ] docker compose の prod-like プロファイルで nginx + Spring を確認
+- [ ] infra: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）
+- [ ] infra: DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
+- [ ] infra: AppStack（ECR、ECS 2サービス、ALB のルールと JWT 検証、ACM、WAF、Route 53）
+- [ ] GitHub Actions（OIDC）でイメージを ECR に push し、ECS を更新
+- [ ] ECS Exec で接続できるか確認、予算アラート

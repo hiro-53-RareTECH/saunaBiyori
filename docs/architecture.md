@@ -1,0 +1,117 @@
+# AWS構成（短期公開用・学習用。CSR、可用性・耐障害性重視）
+
+構成図は `docs/aws/aws-architecture.drawio`。
+
+## 方針
+- 開発環境のDocker資産を活かし、サーバー管理が不要な「ECS on Fargate」で動かす
+- コンテナは2つ：静的ファイル（React + Vite のビルド成果物）を返す **nginx** と、API（JSON）を返す **Spring**
+- レンダリングは CSR。React はブラウザで動き、`/api/*` を呼ぶ
+- 東京リージョン（ap-northeast-1）、AZ は 1a と 1c の2つ。ECSタスクとRDSは両AZに配置
+- ECSタスクとRDSはプライベートサブネットに置き、インターネットから直接アクセスさせない
+- 機密情報はイメージやタスク定義に平文で持たせず、Secrets Manager で管理して自動ローテーションする
+
+## 全体図
+```
+ブラウザ ─①②③─ Route 53（CNAME → ALBのDNS名）
+   │ HTTPS 443
+   ▼
+ IGW → ALB（public subnet、TLS終端、ACM、WAF）
+        ├ /*      → nginx タスク ×2（1a・1c、:80）         … ① 画面（HTML・JS・CSS）
+        └ /api/*  → JWT検証 → Spring タスク ×2（1a・1c、:8080）… ③ API（JSON）
+                                  └→ RDS PostgreSQL（マルチAZ：1aプライマリ / 1cスタンバイ）
+
+ブラウザ ─②→ Cognito（新規登録・ログイン・トークン発行）
+ブラウザ ─④⑤→ S3（サウナ画像。非公開。署名付きURLで直接 GET / PUT）
+
+プライベートサブネット(App)からの外向き通信
+  ├ NAT Gateway（1a に1台、1a・1c 両方のルートテーブルから参照）→ IGW
+  │    ECR（API）、Secrets Manager、CloudWatch Logs、SSM（ECS Exec）、Cognito（JWKS）
+  └ S3 ゲートウェイ型VPCエンドポイント（無料）
+       ECRのイメージレイヤー、サウナ画像の操作（存在確認・削除）
+```
+
+## ネットワーク
+VPC: 10.0.0.0/16
+
+| 種別 | AZ 1a | AZ 1c | 配置するもの |
+|---|---|---|---|
+| パブリックサブネット | 10.0.0.0/24 | 10.0.1.0/24 | ALB のノード、NAT Gateway（1aのみ） |
+| プライベートサブネット（App） | 10.0.10.0/24 | 10.0.11.0/24 | nginx・Spring のタスク |
+| プライベートサブネット（DB） | 10.0.20.0/24 | 10.0.21.0/24 | RDS |
+
+- NAT Gateway は 1a に1台だけ。1a が障害になると両AZの外向き通信が止まるが、外向き通信は主にタスク起動時（イメージ取得・Secrets取得）、ログ送信、ECS Exec に限られるため、学習用・短期公開として許容する（本番ではAZごとに配置）
+- S3 はゲートウェイ型VPCエンドポイントで接続する。ECRのイメージ本体（レイヤー）はS3にあるので、イメージ取得の大きな通信をNATのデータ処理料金から外せる
+- DBサブネットは外向き通信なし
+
+## 入口（DNS・TLS・WAF・ALB）
+- Route 53 でサブドメイン（例: sauna.example.com）の CNAME に ALB のDNS名を登録する。Zone Apex（example.com）を使う場合は Alias レコード
+- ALB で TLS を終端し、ACM の証明書を関連付ける。HTTP:80 は HTTPS へリダイレクト
+- ALB に AWS WAF（マネージドルール：Common、SQLi、Known bad inputs、IPレート制限）を関連付ける
+- リスナールール（HTTPS:443）
+  1. `/api/*` → **JWT検証**（Cognito の JWKS で署名・有効期限、`iss`、追加のクレーム `token_use=access`・`client_id` を検証）→ Spring のターゲットグループ（HTTP:8080）。無効なら 401
+  2. `/*` → nginx のターゲットグループ（HTTP:80）
+  - 現時点で未ログインのまま呼ぶ `/api` はない（新規登録・ログインは Cognito を直接呼ぶため）。必要になったら JWT 検証なしのルールを、より高い優先度で個別に追加する
+- ヘルスチェック: nginx は `/healthz`、Spring は `/actuator/health`（ポート8080）。ヘルスチェックはリスナールールを通らないので JWT は不要
+
+## ECS on Fargate
+- ECS クラスター1つに、サービスを2つ（フロント、Spring）。各サービスのタスクは 1a・1c に1つずつ（希望数2）
+- タスク定義は2つ。ECR のイメージ、CPU/メモリ、Secrets Manager の参照、ログ設定（awslogs → CloudWatch Logs）を定義
+- フロント（nginx）
+  - Dockerfile はマルチステージ：Node.js のイメージで `npm run build` → 成果物を nginx のイメージにコピー
+  - React Router のため、見つからないパスは `index.html` を返す（`try_files $uri /index.html;`）
+  - `index.html` はキャッシュさせず、ハッシュ付きの JS・CSS は長期キャッシュ
+- Spring
+  - REST API（JSON）。ALB の後ろにあるので `server.forward-headers-strategy=framework`
+  - フロントのコンテナから Spring への通信はないので、Service Connect は使わない
+- ECS Exec を有効にし、SSM 経由でコンテナに接続できるようにする（タスクロールに ssmmessages の権限）
+
+## 認証（Cognito）
+- Cognito ユーザープールでユーザーを管理し、認証機能を Spring で自前実装しない
+- ② React の独自画面から Amplify（`aws-amplify/auth`）で Cognito を呼び、トークンを受け取る
+- ③ `/api/*` には `Authorization: Bearer <アクセストークン>` を付ける
+- ALB が JWT を検証してから Spring へ転送する（トークンはそのまま転送される）
+- Spring でも同じ検証を行う（ローカル開発には ALB がないため。また多層防御として）。Spring は NAT 経由で JWKS を取得できる
+- Spring はトークンの `sub` で `users.cognito_sub` を検索してユーザーを特定する
+
+## 画像（S3）
+- 非公開バケット（Block Public Access）。サウナ画像は本人のみ閲覧可
+- ④ 表示: Spring が DB で所有者を確認し、対象ファイルだけ短時間有効な署名付きURL（GET）を発行。ブラウザは `img` の `src` に設定して S3 から直接取得
+- ⑤ アップロード: Spring が署名付きURL（PUT、5分）を発行し、ブラウザから S3 へ直接送る
+- バケットの CORS は、許可オリジンをアプリのドメインだけにし、メソッドは GET・PUT
+
+## データベース
+- RDS for PostgreSQL、プライベートサブネット（DB）、マルチAZ（1a プライマリ、1c スタンバイ、同期レプリケーション）
+- 認証情報は Secrets Manager で管理し、自動ローテーションする
+- Spring は起動時に Secrets を受け取るので、ローテーション後に接続できなくなる問題に対応する（backend/CLAUDE.md 参照）
+
+## セキュリティグループ
+| SG | インバウンド | アウトバウンド |
+|---|---|---|
+| ALB | HTTPS:443、HTTP:80（リダイレクト用）← 0.0.0.0/0 | すべて |
+| フロント（nginx） | HTTP:80 ← ALB の SG | すべて |
+| Spring | HTTP:8080 ← ALB の SG | すべて |
+| RDS | PostgreSQL:5432 ← Spring の SG | すべて |
+
+## 運用・監視
+- CloudWatch Logs：ECS（nginx・Spring）、RDS のログ・メトリクス
+- VPC Flow Logs → CloudWatch Logs
+- ECS Exec（SSM）で、ログ・設定・環境変数・プロセスを直接確認
+
+## IaC・デプロイ
+- AWS CDK（TypeScript）で全リソースを管理（infra/CLAUDE.md）
+- GitHub Actions（AWSへは OIDC で認証。アクセスキーは保存しない）
+  1. main にマージ
+  2. frontend・backend それぞれ Docker イメージを作成 → ECR に push（タグはコミットのSHA）
+  3. 新しいイメージでタスク定義を更新 → ECS サービスを更新（ローリング更新、サーキットブレーカー有効）
+  4. infra に変更があるときだけ `cdk deploy`（手動承認を挟む）
+  5. Flyway のマイグレーションは Spring の起動時に実行
+
+## コストの注意（短期公開用）
+- 時間単位で常にかかるもの: ALB、NAT Gateway、RDS マルチAZ（2台分）、Fargate タスク4つ、WAF
+- 使わない期間は ECS の希望タスク数を0にし、RDS を停止する。公開を終えたら環境ごと削除する（RETAIN のリソースは手動で削除）
+- AWS Budgets で予算アラートを設定する
+
+## ローカル開発
+- docker compose で PostgreSQL と MinIO（S3互換）を起動。フロントは Vite の開発サーバー（`/api` を Spring へ proxy）
+- 本番と同じ nginx のイメージを確認したいときは `docker compose --profile prod-like up`
+- Cognito はローカルで再現できないので、AWS 上の dev 用ユーザープールを使う

@@ -1,0 +1,4 @@
+# 個人用のメモ（CLAUDE.local.md にコピーして使う。コミットされない）
+- dev 環境のURL: https://dev.sauna.example.com（ALB）
+- テスト用アカウント: test+1@example.com（パスワードはパスワードマネージャー）
+- 説明は初心者向けに、理由も添えて

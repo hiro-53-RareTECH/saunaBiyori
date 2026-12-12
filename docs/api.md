@@ -1,0 +1,66 @@
+# API仕様
+
+- 認証関係（ログイン・新規登録・パスワード）は ReactからCognitoを直接呼ぶ（Amplify `aws-amplify/auth`）
+- `/api/**` はすべて `Authorization: Bearer <Cognitoのアクセストークン>` が必要。無効なら 401（本番では ALB が、ローカルでは Spring が返す）
+- 画面（nginx）と API（Spring）は ALB で同じドメインになるので、API に CORS の設定は不要
+- エラーの形: `{ "message": "...", "errors": { "項目名": "メッセージ" } }`
+- 日付は `YYYY-MM-DD`、日時は ISO 8601（タイムゾーン付き）
+- 署名付きURL（画像の表示用）は1時間有効
+
+## 認証（Cognito。Springには実装しない）
+
+| 処理 | Amplifyの関数 | 入力 | 成功後 | 主なエラー |
+|---|---|---|---|---|
+| ログイン | signIn | email, password | GET /api/profile（404なら POST /api/profile）→ /records | NotAuthorizedException（認証失敗）、nextStep=CONFIRM_SIGN_UP なら /signup/confirm |
+| 新規登録 | signUp | email, password, preferred_username | /signup/confirm?email= | UsernameExistsException（メール重複）、InvalidPasswordException |
+| 登録確認 | confirmSignUp → autoSignIn | email, code | POST /api/profile → /records | CodeMismatchException、ExpiredCodeException |
+| 確認コード再送 | resendSignUpCode | email | | LimitExceededException |
+| パスワード再設定コード送信 | resetPassword | email | /new-password?email= | |
+| 新しいパスワード設定 | confirmResetPassword | email, code, newPassword | /completed-password | CodeMismatchException、ExpiredCodeException |
+| メールアドレス変更 | updateUserAttributes → confirmUserAttribute | email → code | マイページ再表示 | CodeMismatchException |
+| パスワード変更 | updatePassword | oldPassword, newPassword | | NotAuthorizedException（現在のパスワード違い） |
+| ログアウト | signOut | | キャッシュ削除 → / | |
+
+## プロフィール
+
+| 処理 | メソッド・URL | リクエスト | レスポンス | 備考 |
+|---|---|---|---|---|
+| 作成 | POST /api/profile | {username} | 201 {id, username, profileImageUrl, totalCount}<br>409 作成済み | トークンの sub を cognito_sub に保存。username は Cognito の preferred_username |
+| 取得 | GET /api/profile | | 200 {id, username, profileImageUrl, totalCount}<br>404 未作成 | email は返さない（画面は fetchUserAttributes で取得） |
+| 編集 | PUT /api/profile | {username} | 200 {id, username, profileImageUrl}<br>400 | username は1〜50文字 |
+| 画像アップロードURL発行 | POST /api/profile/image/upload-url | {contentType, size} | 200 {key, uploadUrl} | image/jpeg・image/png、5MBまで。uploadUrl は5分有効 |
+| 画像設定 | PUT /api/profile/image | {key} | 200 {profileImageUrl}<br>400 | key が `users/{自分のid}/profile/` で始まるか、S3に存在するか、サイズを確認。古い画像は削除 |
+| 画像削除 | DELETE /api/profile/image | | 204 | profile_image_key を NULL にし、S3からも削除 |
+
+## サウナ記録
+
+記録のレスポンス（`Record`）:
+`{id, saunaName, visitDay, photos: [{id, url}], saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback}`
+（photos は sort_order 順。先頭がサムネイル。url は署名付き）
+
+| 処理 | メソッド・URL | リクエスト | レスポンス | 備考 |
+|---|---|---|---|---|
+| 一覧 | GET /api/sauna-records?sort=new&page=1 | sort: new／old／rating／favorite（既定 new）、page: 1始まり | 200 {records: [{id, saunaName, visitDay, thumbnailUrl, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback}], page, size, totalElements, totalPages} | 1ページ6件。thumbnailUrl は写真がなければ null。並び: new=visit_day desc, id desc／old=visit_day asc, id asc／rating=overall_score desc, id desc／favorite=favorite desc, visit_day desc, id desc |
+| 取得 | GET /api/sauna-records/{id} | | 200 Record<br>404 | 他人の記録・存在しない記録は404 |
+| 作成 | POST /api/sauna-records | {saunaName, visitDay, photoIds, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback} | 201 Record<br>400 | 下の入力ルール参照 |
+| 編集 | PUT /api/sauna-records/{id} | 作成と同じ | 200 Record<br>400 / 404 | photoIds から外れた写真は DB と S3 から削除 |
+| 削除 | DELETE /api/sauna-records/{id} | | 204 / 404 | 写真の行は ON DELETE CASCADE。S3のオブジェクトはアプリで削除 |
+| お気に入り登録 | PUT /api/sauna-records/{id}/favorite | | 204 / 404 | 何度呼んでも同じ結果 |
+| お気に入り解除 | DELETE /api/sauna-records/{id}/favorite | | 204 / 404 | 同上 |
+
+入力ルール:
+- saunaName: 必須、1〜100文字
+- visitDay: 必須、未来日は不可
+- photoIds: 0〜5件。自分の写真で status=UPLOADED、かつ他の記録に紐づいていないもの（編集時はこの記録のものも可）。並び順がそのまま sort_order（0〜4）
+- saunaRoom / coldBath / relaxationArea / overallScore: 必須、1.0〜5.0、0.1刻み
+- favorite: 必須
+- feedback: 任意、500文字まで
+
+## 写真
+
+| 処理 | メソッド・URL | リクエスト | レスポンス | 備考 |
+|---|---|---|---|---|
+| アップロードURL発行 | POST /api/photos/upload-url | {contentType, size} | 201 {photoId, uploadUrl} | image/jpeg・image/png、10MBまで。PENDING で仮登録。uploadUrl は5分有効。ブラウザから S3 へ直接 PUT |
+| アップロード完了 | POST /api/photos/{id}/complete | | 204<br>400 ファイルなし・サイズ超過<br>404 | S3 の HeadObject で存在とサイズを確認して UPLOADED に |
+
+使われなかった写真（sauna_record_id が NULL のまま24時間経過）は、定期処理で DB と S3 から削除する。
