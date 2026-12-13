@@ -46,6 +46,13 @@ public class ProfileService {
 		return toResponse(user, recordRepository.countByUserId(user.getId()));
 	}
 
+	@Transactional
+	public UpdateProfileResponse update(Jwt jwt, UpdateProfileRequest request) {
+		User user = currentUserResolver.require(jwt);
+		user.changeUsername(request.username());
+		return new UpdateProfileResponse(user.getId(), user.getUsername(), null);
+	}
+
 	private static ProfileResponse toResponse(User user, long totalCount) {
 		return new ProfileResponse(user.getId(), user.getUsername(), null, totalCount);
 	}

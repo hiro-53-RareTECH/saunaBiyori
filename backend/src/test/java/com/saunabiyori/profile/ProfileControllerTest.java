@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -147,6 +148,101 @@ class ProfileControllerTest {
 		mockMvc.perform(post("/api/profile").with(as(sub)).contentType(MediaType.APPLICATION_JSON).content("{"))
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.message").isString());
+	}
+
+	@Test
+	void postStripsSurroundingSpaces() throws Exception {
+		mockMvc.perform(createRequest("　" + "あ".repeat(50) + " ").with(as(sub)))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.username").value("あ".repeat(50)));
+	}
+
+	// ---- 編集 ----
+
+	@Test
+	void putUpdatesUsernameAndGetReflectsIt() throws Exception {
+		User user = userRepository.save(new User(sub, "さうな太郎"));
+		insertRecord(user.getId());
+
+		mockMvc.perform(updateRequest("  ととのい花子　").with(as(sub)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(user.getId()))
+				.andExpect(jsonPath("$.username").value("ととのい花子"))
+				.andExpect(jsonPath("$.profileImageUrl").value(nullValue()))
+				.andExpect(jsonPath("$.totalCount").doesNotExist());
+
+		mockMvc.perform(get("/api/profile").with(as(sub)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.username").value("ととのい花子"))
+				.andExpect(jsonPath("$.totalCount").value(1));
+	}
+
+	@Test
+	void putWithBlankUsernameIs400() throws Exception {
+		expectUpdateError("   ");
+		expectUpdateError("　");
+		expectUpdateError("");
+	}
+
+	@Test
+	void putWithUsernameOf51CharsIs400() throws Exception {
+		expectUpdateError("あ".repeat(51));
+	}
+
+	@Test
+	void putWithMissingUsernameIs400() throws Exception {
+		userRepository.save(new User(sub, "さうな太郎"));
+		mockMvc.perform(put("/api/profile").with(as(sub)).contentType(MediaType.APPLICATION_JSON).content("{}"))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.username").isString());
+	}
+
+	@Test
+	void putWithUsernameOf50CharsIsAccepted() throws Exception {
+		userRepository.save(new User(sub, "さうな太郎"));
+		mockMvc.perform(updateRequest("あ".repeat(50)).with(as(sub)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.username").value("あ".repeat(50)));
+	}
+
+	@Test
+	void putBeforeCreateIs403() throws Exception {
+		mockMvc.perform(updateRequest("さうな太郎").with(as(sub)))
+				.andExpect(status().isForbidden());
+		assertThat(userRepository.existsByCognitoSub(sub)).isFalse();
+	}
+
+	@Test
+	void putWithoutTokenIs401() throws Exception {
+		mockMvc.perform(updateRequest("さうな太郎")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void putDoesNotChangeOtherUsers() throws Exception {
+		UUID other = UUID.randomUUID();
+		userRepository.save(new User(other, "ほかの人"));
+		userRepository.save(new User(sub, "さうな太郎"));
+
+		mockMvc.perform(updateRequest("新しい名前").with(as(sub))).andExpect(status().isOk());
+
+		assertThat(userRepository.findByCognitoSub(other).orElseThrow().getUsername()).isEqualTo("ほかの人");
+	}
+
+	private void expectUpdateError(String username) throws Exception {
+		if (!userRepository.existsByCognitoSub(sub)) {
+			userRepository.save(new User(sub, "さうな太郎"));
+		}
+		mockMvc.perform(updateRequest(username).with(as(sub)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").isString())
+				.andExpect(jsonPath("$.errors.username").isString());
+		assertThat(userRepository.findByCognitoSub(sub).orElseThrow().getUsername()).isEqualTo("さうな太郎");
+	}
+
+	private static MockHttpServletRequestBuilder updateRequest(String username) {
+		return put("/api/profile")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"username\":\"" + username + "\"}");
 	}
 
 	// ---- 他のユーザー ----
