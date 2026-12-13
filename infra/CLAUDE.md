@@ -1,11 +1,15 @@
 # infra（AWS CDK / TypeScript）
 
 構成と理由は docs/architecture.md、図は docs/aws/aws-architecture.drawio。この2つと食い違う変更をしない。
-CDK のプロジェクトはまだない（roadmap 1章・5章で作る）。infra だけはホストの Node で実行する（コンテナにしない）。
+CDK（TypeScript）のプロジェクト。今あるのは `AuthStack` だけ（roadmap 1章）。ほかのスタックは roadmap 5章で作る。infra だけはホストの Node（22 以上）で実行する（コンテナにしない）。
+
+- `bin/infra.ts` エントリ。`-c env=dev|prod` を `lib/config.ts` の `resolveEnvName` で検証し、未指定ならエラーで止める。スタック名は `SaunaBiyori-<env>-<名前>`、リージョンは ap-northeast-1
+- `lib/*-stack.ts` スタック、`test/*.test.ts` テスト（jest + ts-jest。型チェックは `npm run build`）
+- アプリは `tsx` で実行する（ts-node は TypeScript 6 の非推奨オプションでエラーになるため）
 
 ## スタック
 - `NetworkStack` VPC、NAT Gateway、S3ゲートウェイ型エンドポイント、VPC Flow Logs
-- `AuthStack` Cognito ユーザープール、アプリクライアント（クライアントシークレットなし）
+- `AuthStack` Cognito ユーザープール、アプリクライアント（クライアントシークレットなし、SRP のみ、OAuth なし）。出力 `UserPoolId`・`UserPoolClientId` を `.env` に記入する
 - `DataStack` RDS for PostgreSQL、Secrets Manager（自動ローテーション）、写真用S3バケット
 - `AppStack` ECR、ECSクラスター、サービス2つ（nginx・Spring）、ALB、ACM、WAF、Route 53 レコード
 
@@ -25,5 +29,7 @@ CDK のプロジェクトはまだない（roadmap 1章・5章で作る）。inf
 - ECS サービスはデプロイのサーキットブレーカー（ロールバックあり）と ECS Exec を有効にする
 
 ## コマンド（infra/ で実行）
+- 初回・package.json が変わったら: `npm ci`
+- 型チェック: `npm run build`
 - 差分確認: `npx cdk diff -c env=dev` / テンプレート生成: `npx cdk synth -c env=dev`
 - テスト: `npm test`（Fine-grained assertions：パブリックIPなし、RETAIN、SGのルールなどを確認）

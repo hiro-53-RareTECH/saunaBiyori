@@ -25,6 +25,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 | PostgreSQL | 18（RDS と同じメジャー） | `compose.yaml` |
 | nginx | 1.30（stable） | `frontend/Dockerfile`、`compose.yaml` |
 | S3 互換（ローカル）/ AWS CLI | SeaweedFS 4.57 / 2.43.7 | `compose.yaml` |
+| AWS CDK（aws-cdk-lib / CLI） | 2.279.0 / 2.1150.0（TypeScript 6.0 系、ホストの Node 22 以上） | `infra/package.json` |
 
 ## よく使うコマンド
 すべて Docker コンテナ内で実行する（ホストの Java・Node・npm は使わない。infra だけ例外）。ほかは docs/dev-environment.md。
@@ -34,7 +35,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 - パッケージ追加: `docker compose exec frontend npm install <名前>` / package.json が変わったら（pull 後など）: `docker compose exec frontend npm ci`
 - 最初からやり直す（DB・S3 のデータも消える）: `docker compose down -v && docker compose up -d --build`
 - 本番と同じイメージで確認: `docker compose --profile prod-like up -d --build`（http://localhost:8081）
-- インフラ差分確認: `cd infra && npx cdk diff -c env=dev`
+- インフラ確認: `cd infra && npm run build && npm test` / 差分確認: `cd infra && npx cdk diff -c env=dev`
 
 Claude が実行するとき:
 - `docker compose exec` には `-T` を付ける（TTY がないため）
