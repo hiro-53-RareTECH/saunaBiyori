@@ -40,9 +40,14 @@
 - テスト1件: `docker compose exec backend ./gradlew test --tests '*SaunaRecordServiceTest'`
 
 ## Spring Boot 4 の注意
-- スターターが機能ごとに分かれた（例: `spring-boot-starter-webmvc`、`spring-boot-starter-flyway`。テスト用は `spring-boot-starter-webmvc-test` など）
-- 一部のプロパティ名が変わった（例: エラーレスポンスは `server.error.*` ではなく `spring.web.error.*`）。効かないときは新しい名前を確認する
+- スターターが機能ごとに分かれた（例: `spring-boot-starter-webmvc`、`spring-boot-starter-flyway`。テスト用は `spring-boot-starter-webmvc-test` など、機能ごとに `-test` がある）。依存を足すときは `build.gradle.kts` に書き、`docker compose restart backend`
+- 一部のプロパティ名が変わった（例: エラーレスポンスは `server.error.*` ではなく `spring.web.error.*`）。効かないときは新しい名前を確認する。実際に `server.error.include-stacktrace` は効かず、`spring.web.error.include-stacktrace: never` で効いた（DevTools は既定でスタックトレースを返すため、application.yml で止めている）
 - `@AutoConfigureMockMvc` は `org.springframework.boot.webmvc.test.autoconfigure` パッケージ
+- start.spring.io で作り直すときは `bootVersion=4.2.0`（`4.2.0.RELEASE` を指定すると 500 エラーになる）
+
+## Gradle の注意
+- 依存ライブラリは名前付きボリューム `gradle-cache`（`/home/app/.gradle`）に置く。`build/`・`.gradle/` は匿名ボリューム（コンテナ内だけ）
+- backend の起動中（healthy になる前）に別の `./gradlew` を動かすと、キャッシュのロックを取り合って bootRun が失敗する。Stop フック（`.claude/hooks/check.sh`）は起動中ならスキップする。失敗したら `docker compose up -d` でもう一度起動する
 
 ## Dockerfile
 - 1つのファイルでステージを分ける：`dev`（JDK。bootRun）、`build`（bootJar）、`prod`（JRE で jar を実行。本番・ECS 用）
@@ -52,6 +57,7 @@
 - DB: `jdbc:postgresql://db:5432/sauna`、テストは `sauna_test`
 - S3（compose の `s3` サービス。中身は SeaweedFS）: Spring からは `S3_ENDPOINT=http://s3:9000`。署名付きURLは `S3_PUBLIC_ENDPOINT=http://localhost:9000` で作る（ブラウザは `s3` という名前を解決できないため）。キーは `S3_ACCESS_KEY`・`S3_SECRET_KEY`（ローカル専用）。パス形式（`forcePathStyle`）でアクセスする。本番ではどれも未設定で、AWS の標準のエンドポイントとタスクロールの認証情報を使う
 - 設定は `application.yml` の `app.s3.*`（region、bucket、endpoint、public-endpoint）
+- 設定ファイル: `src/main/resources/application.yml`（共通）、`application-local.yml`（compose の backend。profile `local`）、`src/test/resources/application-test.yml`（テスト。profile `test`）
 - Cognito: `.env` の `USER_POOL_ID` から issuer-uri を組み立てる。AWS の認証情報は不要
 
 ## テスト
@@ -59,3 +65,6 @@
 - H2 は使わない（PostgreSQL 固有の型・制約があるため）
 - Controllerのテストは `@WebMvcTest` ＋ `jwt()`（spring-security-test）で認証済みリクエストを作る
 - 「他人の記録にアクセスすると404」のテストを機能ごとに必ず書く
+- DB を使うテストには `@ActiveProfiles("test")` を付ける（接続先は環境変数 `TEST_DB_URL`、既定は `jdbc:postgresql://db:5432/sauna_test`。CI では `TEST_DB_URL` を GitHub Actions のサービスコンテナに向ける）
+- sauna_test のデータはテストの間で消えない。テストで作ったデータは `@Transactional`（テスト後にロールバック）などで片付け、他のテストの結果に影響させない。マイグレーションは Spring の起動時に Flyway が sauna_test にも適用する
+- 結果の件数は `build/test-results/test/*.xml` で確認できる（`./gradlew test` は成功時に件数を表示しない）

@@ -20,6 +20,21 @@
 - 共通部品（`src/components/`）: `Button`（primary / secondary / danger）、`TextField`、`PasswordField`、`BackButton`、`AppLogo`、`PageLayout`。画面ではまずこれを使う
 - `src/pages/DesignPreview.tsx` は 0章の確認用の仮画面。1章で `/` を Start 画面にしたら削除する
 
+## バージョン・ツールの注意
+- TypeScript は 6.0 系に固定（`~6.0`）。typescript-eslint が 7 に未対応のため。7 に上げるのは typescript-eslint の対応を確認してから
+- リンターは ESLint（`eslint.config.js`）。今の Vite のテンプレートは oxlint を入れるが、roadmap に合わせて ESLint にしている。`dangerouslySetInnerHTML` は ESLint のルールでエラーにしている
+- React Router は v8。`createBrowserRouter`・`RouterProvider`・`Link` などは `react-router` から import する（`react-router-dom` は使わない）
+- フォントは `@fontsource`（Zen Maru Gothic / Zen Kaku Gothic New）を `src/index.css` で読み込む（外部の CDN は使わない）
+
+## テスト（Vitest + Testing Library）
+- テストファイルは対象の隣に `*.test.tsx`。共通の設定は `src/test/setup.ts`（jest-dom のマッチャー、テストごとの cleanup）
+- 画面のテストは `createMemoryRouter(routes, { initialEntries: ['/...'] })` で URL を指定して描画する（`src/routes.test.tsx` が例）
+- 要素はロールやラベルで取得する（`getByRole`・`getByLabelText`）。部品はラベル・`aria-*` を付けて作る
+
+## コンテナの注意
+- `node_modules` は匿名ボリュームにあり、コンテナを作り直しても古いまま残る（`-V` を付けても残ることを確認した）。package.json が変わったら `docker compose exec frontend npm ci`（または `docker compose rm -sfv frontend` の後に `docker compose up -d frontend`）
+- dev コンテナは node ユーザー（UID 1000）で動くので、`npm install` で更新される package.json・package-lock.json はホストのユーザーの持ち物になる
+
 ## 写真アップロードの手順（docs/api.md の写真関連）
 1. ファイル選択時に `POST /api/photos/upload-url` → `{photoId, uploadUrl}`
 2. `fetch(uploadUrl, {method: "PUT", headers: {"Content-Type": file.type}, body: file})`（S3へ直接。Authorizationは付けない）
@@ -28,7 +43,7 @@
 
 ## 本番用コンテナ（nginx）
 - `Dockerfile` は1つで、ステージを分ける：`dev`（Vite の開発サーバー）、`build`（`npm ci && npm run build`）、`prod`（`dist/` を nginx にコピー）
-- `nginx.conf`
+- `nginx.conf`（0章では try_files と /healthz だけ。キャッシュの設定は roadmap 5章で追加する）
   - `try_files $uri /index.html;`（React Router の画面URLで再読み込みしても表示できるように）
   - `index.html` は `Cache-Control: no-cache`、`/assets/`（ハッシュ付き）は長期キャッシュ
   - `/healthz` で 200 を返す（ALB のヘルスチェック用）

@@ -45,6 +45,14 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 - ログ: `docker compose logs -f backend`
 - 本番と同じイメージで確認: `docker compose --profile prod-like up --build`（nginx + Spring の prod ステージ）
 - インフラ差分確認: `cd infra && npx cdk diff -c env=dev`（infra だけはホストの Node で実行）
+- 最初からやり直す（DB・S3 のデータも消える）: `docker compose down -v && docker compose up -d --build`
+- package.json が変わった（pull した後など）: `docker compose exec frontend npm ci`（下の「開発環境のハマりどころ」参照）
+- DB の中身: `docker compose exec db psql -U sauna sauna`（テーブル定義は `\d sauna_photos` など）
+- S3 の中身: `docker compose run --rm --entrypoint aws s3-init --endpoint-url http://s3:9000 s3 ls s3://sauna-photos --recursive`
+
+Claude が実行するときの注意:
+- `docker compose exec` には `-T` を付ける（TTY がないため。例: `docker compose exec -T backend ./gradlew test`）
+- 初回の起動（`down -v` の後も）は Gradle・npm のダウンロードで数分かかる。backend が healthy になるまで `docker compose exec backend ./gradlew ...` を実行しない（Gradle のキャッシュのロックを取り合い、起動中の bootRun が失敗する）。状態は `docker compose ps` で確認する
 
 ## 全体の決まりごと
 - 仕様は `docs/api.md` と `docs/er.md` が正。実装と食い違ったら、勝手にどちらかを変えずに確認すること。仕様を変えたときはdocsも同じ変更で更新する
@@ -65,6 +73,15 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 - コミットメッセージは日本語で、1行目に要約（例: `サウナ記録一覧APIを追加`）
 
 ## 注意（ハマりどころ）
+### 開発環境（roadmap 0章で分かったこと。詳細は docs/dev-environment.md）
+- ローカルの S3 互換ストレージは **SeaweedFS**。compose のサービス名は `s3`（初期化は aws-cli の `s3-init`）。MinIO はイメージを取得できなくなったので使わない（docs/decisions.md #24）
+- **Spring Boot 4** はプロパティ名・スターター名・テスト用アノテーションのパッケージが 3 系から変わっている。設定が効かないときは、まず 4 系の名前を確認する（backend/CLAUDE.md）
+- **TypeScript は 6.0 系に固定**。typescript-eslint が 7 に未対応のため、`npm install typescript@latest` などで 7 に上げない
+- frontend の `node_modules` は匿名ボリュームにあり、コンテナを作り直しても（`up --build`・`--force-recreate`・`-V` でも）古いまま残る。package.json が変わったら `docker compose exec frontend npm ci`
+- `docker/db/init/` の SQL（`sauna_test` の作成）は db-data が空のときだけ実行される。変えたら `docker compose down -v` でやり直す
+- API のエラーレスポンスはまだ Spring の既定の形（`timestamp`・`status`・`error`・`path`）。docs/api.md の `{message, errors}` の形は `common/` の `@RestControllerAdvice` で作る（roadmap 1章）
+
+### アプリ
 - Cognitoのアクセストークンには email が入っていない。メールアドレスは画面側で `fetchUserAttributes()` から取る
 - 初回ログイン時は users に行がない。`GET /api/profile` が404なら、Reactが `POST /api/profile` で作成する
 - サムネイルは `sauna_photos.sort_order = 0` の写真。専用の列はない

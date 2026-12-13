@@ -15,6 +15,7 @@
 - [ ] infra: dev 用の Cognito ユーザープールだけ先に作る
 - [ ] frontend: Amplify の設定、Start / Login / SignUp / SignUpConfirm、RequireAuth
 - [ ] backend: JWT 検証（SecurityConfig、JwtDecoder）、CurrentUserResolver
+- [ ] backend: 共通のエラーレスポンス（`common/` の `@RestControllerAdvice`。docs/api.md の `{message, errors}` の形。0章の時点では Spring の既定の形）
 - [ ] POST・GET /api/profile と ensureProfile()
 - [ ] PasswordReset / NewPassword / PasswordChanged
 

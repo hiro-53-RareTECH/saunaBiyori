@@ -39,6 +39,8 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
 | 初回の起動が終わらない | 初回は Gradle・npm の依存ライブラリのダウンロードに数分かかります。`docker compose logs -f backend` で進み具合を確認 |
 | 画面は出るが API がエラー | `docker compose logs backend` でエラーを確認 |
 | 最初からやり直したい | `docker compose down -v` → `docker compose up --build` |
+| 更新を取り込んだ後に画面がエラー（パッケージが見つからない） | `docker compose exec frontend npm ci` |
+| backend が起動しない（Gradle の lock のエラー） | `docker compose up -d` でもう一度起動する |
 
 ## ドキュメント
 - 仕様: `docs/`（API: api.md、テーブル: er.md、画面: screens.md、開発環境: dev-environment.md、AWS: architecture.md）

@@ -29,6 +29,8 @@ compose.yaml の値には既定値（`${VAR:-既定値}`）を付けているの
 - データは名前付きボリュームに保存（db-data、s3-data）。消したいときは `docker compose down -v`
 - 依存ライブラリはボリュームにキャッシュ（Gradle: gradle-cache、npm: frontend の `node_modules` を匿名ボリュームに。backend の `build`・`.gradle` も匿名ボリューム）
 - `docker/db/init/` のスクリプトは db-data が空のとき（初回）だけ実行される。変えたら `docker compose down -v` でやり直す
+- PostgreSQL 18 のイメージはデータを `/var/lib/postgresql/18/docker` に置く。ボリュームは 17 以前の `/var/lib/postgresql/data` ではなく、親の `/var/lib/postgresql` にマウントする
+- 起動にかかる時間: 初回（または `down -v` の後）は数分（Gradle・npm のダウンロード）。backend の healthcheck は `start_period: 300s` にしている。2回目以降は1分ほど
 
 ## Dockerfile（1つのファイルに開発用と本番用のステージ）
 
@@ -62,6 +64,8 @@ compose.yaml の値には既定値（`${VAR:-既定値}`）を付けているの
 - **CORS**: ブラウザから署名付きURLで PUT するため、バケットに CORS（`http://localhost:5173` と prod-like の `http://localhost:8081`、GET・PUT）を設定している。本番も CDK でバケットに CORS を設定するので、同じ仕組み
 - **ファイルの持ち主**: frontend・backend の dev コンテナは UID 1000 の一般ユーザーで動く（`npm install` で更新される package.json などが root の持ち物にならないように）。ホストの UID が 1000 でない Linux では、マウントしたディレクトリに書き込めないことがある
 - **root の空のフォルダ**: 匿名ボリュームのマウント先として、Docker がホストに `frontend/node_modules`・`backend/build`・`backend/.gradle` を空のまま（root の持ち物で）作る。中身はコンテナ内にあり、Git の対象外。消したいときは `docker compose down -v` のあと `sudo rm -rf` で
+- **node_modules が古いまま残る**: frontend の `node_modules` は匿名ボリュームなので、コンテナを作り直しても前の中身が残る（`up --build`・`--force-recreate`・`--renew-anon-volumes`（`-V`）でも残ることを Docker Compose v2.36 で確認）。package.json が変わったら `docker compose exec frontend npm ci`、または `docker compose rm -sfv frontend` → `docker compose up -d frontend`
+- **Gradle のロック**: backend の起動中（healthy になる前）に別の `./gradlew` を実行すると、Gradle のキャッシュのロックを取り合って bootRun が失敗する。`docker compose ps` で healthy を確認してから実行する。失敗したら `docker compose up -d` でもう一度起動する
 - **エディタの補完**: `node_modules` と Gradle のキャッシュはコンテナ内にある。エディタで型補完を使いたいときは、VS Code の Dev Containers でコンテナに接続するか、ホストでも `npm ci` する
 
 ## よく使うコマンド
@@ -73,6 +77,9 @@ compose.yaml の値には既定値（`${VAR:-既定値}`）を付けているの
 | バックのテスト1件 | `docker compose exec backend ./gradlew test --tests '*SaunaRecordServiceTest'` |
 | フロントの確認 | `docker compose exec frontend npm run lint && docker compose exec frontend npm run typecheck && docker compose exec frontend npm test` |
 | パッケージ追加 | `docker compose exec frontend npm install <パッケージ>`（package.json と package-lock.json がホストに反映される） |
+| package.json が変わった（pull 後など） | `docker compose exec frontend npm ci` |
+| 状態の確認 | `docker compose ps`（db・s3・backend が healthy、s3-init が Exited (0) なら正常） |
+| 最初からやり直す | `docker compose down -v && docker compose up -d --build` |
 | DB に接続 | `docker compose exec db psql -U sauna sauna` |
 | S3 の中身を見る | `docker compose run --rm --entrypoint aws s3-init --endpoint-url http://s3:9000 s3 ls s3://sauna-photos --recursive` |
 | 本番と同じイメージで確認 | `docker compose --profile prod-like up --build`（http://localhost:8081） |
