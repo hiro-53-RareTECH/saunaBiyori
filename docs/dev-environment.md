@@ -74,7 +74,7 @@ compose.yaml の値には既定値（`${VAR:-既定値}`）を付けているの
 | 全部起動 | `docker compose up -d --build` |
 | ログを見る | `docker compose logs -f backend` |
 | バックのテスト | `docker compose exec backend ./gradlew test` |
-| バックのテスト1件 | `docker compose exec backend ./gradlew test --tests '*SaunaRecordServiceTest'` |
+| バックのテスト1件 | `docker compose exec backend ./gradlew test --tests '*SaunaRecordControllerTest'` |
 | フロントの確認 | `docker compose exec frontend npm run lint && docker compose exec frontend npm run typecheck && docker compose exec frontend npm test` |
 | パッケージ追加 | `docker compose exec frontend npm install <パッケージ>`（package.json と package-lock.json がホストに反映される） |
 | package.json が変わった（pull 後など） | `docker compose exec frontend npm ci` |

@@ -62,6 +62,8 @@ VPC: 10.0.0.0/16
   - `index.html` はキャッシュさせず、ハッシュ付きの JS・CSS は長期キャッシュ
 - Spring
   - REST API（JSON）。ALB の後ろにあるので `server.forward-headers-strategy=framework`
+  - `server.shutdown=graceful`（ローリング更新やスケールインで SIGTERM を受けたとき、処理中のリクエストを終えてから止まる）
+  - S3 のリージョンは ap-northeast-1 を明示する（`S3_REGION`、既定値 ap-northeast-1）
   - フロントのコンテナから Spring への通信はないので、Service Connect は使わない
 - ECS Exec を有効にし、SSM 経由でコンテナに接続できるようにする（タスクロールに ssmmessages の権限）
 
@@ -100,11 +102,12 @@ VPC: 10.0.0.0/16
 ## IaC・デプロイ
 - AWS CDK（TypeScript）で全リソースを管理（infra/CLAUDE.md）
 - GitHub Actions（AWSへは OIDC で認証。アクセスキーは保存しない）
-  1. main にマージ
-  2. frontend・backend それぞれ Docker イメージを作成 → ECR に push（タグはコミットのSHA）
-  3. 新しいイメージでタスク定義を更新 → ECS サービスを更新（ローリング更新、サーキットブレーカー有効）
+  1. PR ごと: frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルド
+  2. main にマージ: テスト → frontend・backend それぞれ Docker イメージ（prod ステージ）を作成 → ECR に push（タグはコミットのSHA）→ dev 環境の ECS サービスを更新
+  3. 本番デプロイ: デプロイ用ワークフローを手動で実行（GitHub Environments の承認あり）→ 指定したタグのイメージでタスク定義を更新 → ECS サービスを更新（ローリング更新、サーキットブレーカー有効）。問題があれば1つ前のタグで実行し直して戻す
   4. infra に変更があるときだけ `cdk deploy`（手動承認を挟む）
   5. Flyway のマイグレーションは Spring の起動時に実行
+- ブランチ・PR の運用は docs/git-strategy.md
 
 ## コストの注意（短期公開用）
 - 時間単位で常にかかるもの: ALB、NAT Gateway、RDS マルチAZ（2台分）、Fargate タスク4つ、WAF

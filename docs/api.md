@@ -64,3 +64,9 @@
 | アップロード完了 | POST /api/photos/{id}/complete | | 204<br>400 ファイルなし・サイズ超過<br>404 | S3 の HeadObject で存在とサイズを確認して UPLOADED に |
 
 使われなかった写真（sauna_record_id が NULL のまま24時間経過）は、定期処理で DB と S3 から削除する。
+
+ブラウザ側の手順:
+1. ファイル選択時に `POST /api/photos/upload-url` → `{photoId, uploadUrl}`
+2. `fetch(uploadUrl, {method: "PUT", headers: {"Content-Type": file.type}, body: file})`（S3へ直接。Authorization は付けない）
+3. `POST /api/photos/{id}/complete`
+4. 記録の投稿・更新時に `photoIds`（表示順。先頭がサムネイル）を送る
