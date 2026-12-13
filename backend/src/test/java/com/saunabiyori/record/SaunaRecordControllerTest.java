@@ -5,8 +5,11 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -379,7 +382,159 @@ class SaunaRecordControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// ---- 編集 ----
+
+	private static Map<String, Object> editedBody() {
+		Map<String, Object> body = new LinkedHashMap<>();
+		body.put("saunaName", "湖畔のサウナ");
+		body.put("visitDay", TODAY_JST.toString());
+		body.put("photoIds", List.of());
+		body.put("saunaRoom", new BigDecimal("3.1"));
+		body.put("coldBath", new BigDecimal("2.2"));
+		body.put("relaxationArea", new BigDecimal("5.0"));
+		body.put("overallScore", new BigDecimal("1.0"));
+		body.put("favorite", true);
+		body.put("feedback", "湖に飛び込めた");
+		return body;
+	}
+
+	@Test
+	void updateReturns200WithUpdatedRecord() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+
+		update(id, editedBody(), sub)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(id))
+				.andExpect(jsonPath("$.saunaName").value("湖畔のサウナ"))
+				.andExpect(jsonPath("$.visitDay").value(TODAY_JST.toString()))
+				.andExpect(jsonPath("$.photos", hasSize(0)))
+				.andExpect(jsonPath("$.saunaRoom").value(3.1))
+				.andExpect(jsonPath("$.coldBath").value(2.2))
+				.andExpect(jsonPath("$.relaxationArea").value(5.0))
+				.andExpect(jsonPath("$.overallScore").value(1.0))
+				.andExpect(jsonPath("$.favorite").value(true))
+				.andExpect(jsonPath("$.feedback").value("湖に飛び込めた"));
+
+		// 閲覧しても変わっている
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(sub)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.saunaName").value("湖畔のサウナ"))
+				.andExpect(jsonPath("$.overallScore").value(1.0));
+		assertThat(recordRepository.countByUserId(me.getId())).isEqualTo(1);
+	}
+
+	@Test
+	void updateWithEmptyFeedbackSavesNull() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+		Map<String, Object> body = editedBody();
+		body.put("feedback", "");
+		update(id, body, sub).andExpect(status().isOk()).andExpect(jsonPath("$.feedback").value(nullValue()));
+	}
+
+	@Test
+	void updateWithInvalidInputIs400() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+		Map<String, Object[]> invalid = new LinkedHashMap<>();
+		invalid.put("saunaName", new Object[] { "", "あ".repeat(101), null });
+		invalid.put("visitDay", new Object[] { TODAY_JST.plusDays(1).toString(), null });
+		invalid.put("photoIds", new Object[] { List.of(1), null });
+		invalid.put("overallScore", new Object[] { new BigDecimal("0.9"), new BigDecimal("5.1"), null });
+		invalid.put("favorite", new Object[] { null });
+		invalid.put("feedback", new Object[] { "あ".repeat(501) });
+
+		for (var entry : invalid.entrySet()) {
+			for (Object value : entry.getValue()) {
+				Map<String, Object> body = editedBody();
+				body.put(entry.getKey(), value);
+				update(id, body, sub)
+						.andExpect(status().isBadRequest())
+						.andExpect(jsonPath("$.message").isString())
+						.andExpect(jsonPath("$.errors." + entry.getKey()).isString());
+			}
+		}
+		// 変わっていない
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(sub)))
+				.andExpect(jsonPath("$.saunaName").value("森のサウナ湯屋"));
+	}
+
+	@Test
+	void updateOtherUsersRecordIs404() throws Exception {
+		UUID other = UUID.randomUUID();
+		userRepository.save(new User(other, "ほかの人"));
+		long othersId = createAndGetId(validBody(), other);
+
+		update(othersId, editedBody(), sub)
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.message").isString())
+				.andExpect(jsonPath("$.saunaName").doesNotExist());
+
+		mockMvc.perform(get("/api/sauna-records/{id}", othersId).with(as(other)))
+				.andExpect(jsonPath("$.saunaName").value("森のサウナ湯屋"))
+				.andExpect(jsonPath("$.favorite").value(false));
+	}
+
+	@Test
+	void updateMissingRecordIs404() throws Exception {
+		update(Long.MAX_VALUE, editedBody(), sub).andExpect(status().isNotFound());
+	}
+
+	@Test
+	void updateWithoutProfileIs403() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+		update(id, editedBody(), UUID.randomUUID()).andExpect(status().isForbidden());
+	}
+
+	// ---- 削除 ----
+
+	@Test
+	void deleteReturns204AndRecordIsGone() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+
+		mockMvc.perform(delete("/api/sauna-records/{id}", id).with(as(sub)))
+				.andExpect(status().isNoContent())
+				.andExpect(content().string(""));
+
+		// 削除した記録を閲覧すると 404、もう一度削除しても 404
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(sub))).andExpect(status().isNotFound());
+		mockMvc.perform(delete("/api/sauna-records/{id}", id).with(as(sub))).andExpect(status().isNotFound());
+		assertThat(recordRepository.countByUserId(me.getId())).isZero();
+	}
+
+	@Test
+	void deleteOtherUsersRecordIs404() throws Exception {
+		UUID other = UUID.randomUUID();
+		User otherUser = userRepository.save(new User(other, "ほかの人"));
+		long othersId = createAndGetId(validBody(), other);
+
+		mockMvc.perform(delete("/api/sauna-records/{id}", othersId).with(as(sub)))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.message").isString());
+
+		assertThat(recordRepository.countByUserId(otherUser.getId())).isEqualTo(1);
+		mockMvc.perform(get("/api/sauna-records/{id}", othersId).with(as(other))).andExpect(status().isOk());
+	}
+
+	@Test
+	void deleteMissingRecordIs404() throws Exception {
+		mockMvc.perform(delete("/api/sauna-records/{id}", Long.MAX_VALUE).with(as(sub)))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void deleteWithoutProfileIs403() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+		mockMvc.perform(delete("/api/sauna-records/{id}", id).with(as(UUID.randomUUID())))
+				.andExpect(status().isForbidden());
+		assertThat(recordRepository.countByUserId(me.getId())).isEqualTo(1);
+	}
+
 	// ---- 補助 ----
+
+	private ResultActions update(long id, Map<String, Object> body, UUID user) throws Exception {
+		return mockMvc.perform(put("/api/sauna-records/{id}", id).with(as(user))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(json.writeValueAsString(body)));
+	}
 
 	private ResultActions list(String query) throws Exception {
 		return mockMvc.perform(get("/api/sauna-records" + query).with(as(sub))).andExpect(status().isOk());

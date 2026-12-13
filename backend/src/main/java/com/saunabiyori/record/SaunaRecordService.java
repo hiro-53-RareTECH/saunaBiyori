@@ -45,6 +45,27 @@ public class SaunaRecordService {
 		return SaunaRecordResponse.of(findOwn(id, user));
 	}
 
+	/** 編集。他人の記録・存在しない記録は 404。写真機能（3章）までは photoIds は空だけ（docs/decisions.md #50）。 */
+	@Transactional
+	public SaunaRecordResponse update(Jwt jwt, Long id, SaunaRecordRequest request) {
+		User user = currentUserResolver.require(jwt);
+		SaunaRecord record = findOwn(id, user);
+		requireNotFuture(request.visitDay());
+		record.apply(request);
+		// updated_at（@UpdateTimestamp）を反映した状態で返すため、ここで書き込む
+		return SaunaRecordResponse.of(recordRepository.saveAndFlush(record));
+	}
+
+	/**
+	 * 削除。写真の行は ON DELETE CASCADE で消える。
+	 * S3 のオブジェクトの削除は写真機能（3章）で、DB の削除が成功した後に行う。
+	 */
+	@Transactional
+	public void delete(Jwt jwt, Long id) {
+		User user = currentUserResolver.require(jwt);
+		recordRepository.delete(findOwn(id, user));
+	}
+
 	/**
 	 * 一覧。page は1始まり。最後のページより大きいときは最後のページを返す（docs/decisions.md #53）。
 	 * 0件のときは page=1・totalPages=0 の空のページ。
