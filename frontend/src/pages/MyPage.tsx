@@ -1,8 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { fetchUserAttributes, signOut } from 'aws-amplify/auth'
+import {
+  confirmUserAttribute,
+  fetchUserAttributes,
+  sendUserAttributeVerificationCode,
+  signOut,
+  updatePassword,
+  updateUserAttributes,
+} from 'aws-amplify/auth'
 import { useRef, useState, type ChangeEvent, type FormEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { ApiError } from '../api/client'
+import { authErrorMessage } from '../auth/errors'
 import { PHOTO_TYPES } from '../api/photos'
 import {
   MAX_PROFILE_IMAGE_SIZE,
@@ -39,8 +47,8 @@ function validateImage(file: File): string | undefined {
 }
 
 /**
- * マイページ（/mypage）。プロフィールの表示・編集、プロフィール画像、総記録数、ログアウト。
- * メールアドレス・パスワードの変更（4-3）は表示だけ（docs/screens.md 画面共通の振る舞い）。
+ * マイページ（/mypage）。プロフィールの表示・編集、プロフィール画像、総記録数、
+ * メールアドレス変更（確認コード）、パスワード変更、ログアウト（docs/decisions.md #63）。
  */
 export default function MyPage() {
   const navigate = useNavigate()
@@ -267,10 +275,29 @@ function TotalCount({ count }: { count: number }) {
   )
 }
 
+/** メールアドレスの形式の簡単な確認（細かい確認は Cognito に任せる） */
+function validateEmail(email: string): string | undefined {
+  if (!email) return 'メールアドレスを入力してください'
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'メールアドレスの形式が正しくありません'
+  return undefined
+}
+
+/**
+ * ユーザー名とメールアドレスの編集。
+ * メールアドレスが変わっていたら updateUserAttributes を呼び、確認コードの欄を出す。
+ * ユーザープールは「確認まで元のメールアドレスを有効にする」設定なので、確認が終わるまで表示は元のまま。
+ */
 function ProfileForm({ profile, email, uploading }: { profile: Profile; email: string; uploading: boolean }) {
   const queryClient = useQueryClient()
   const [username, setUsername] = useState(profile.username)
   const [error, setError] = useState<string>()
+  // 触るまでは Cognito のメールアドレスを表示する（読み込みが後から終わっても反映されるように）
+  const [emailInput, setEmailInput] = useState<string>()
+  const emailValue = emailInput ?? email
+  const [emailError, setEmailError] = useState<string>()
+  // 確認コードを送った新しいメールアドレス。あるあいだ確認コードの欄を出す
+  const [pendingEmail, setPendingEmail] = useState<string>()
+  const [emailVerified, setEmailVerified] = useState(false)
 
   const save = useMutation({
     mutationFn: (value: string) => updateProfile(value),
@@ -283,12 +310,31 @@ function ProfileForm({ profile, email, uploading }: { profile: Profile; email: s
     },
   })
 
+  const changeEmail = useMutation({
+    mutationFn: (newEmail: string) => updateUserAttributes({ userAttributes: { email: newEmail } }),
+    onSuccess: (_, newEmail) => setPendingEmail(newEmail),
+  })
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
     const message = validateUsername(username)
+    const trimmedEmail = emailValue.trim()
+    const emailChanged = trimmedEmail !== email
+    const emailMessage = emailChanged ? validateEmail(trimmedEmail) : undefined
     setError(message)
-    if (message) return
+    setEmailError(emailMessage)
+    if (message || emailMessage) return
     save.mutate(username.trim())
+    changeEmail.reset()
+    setEmailVerified(false)
+    if (emailChanged) changeEmail.mutate(trimmedEmail)
+  }
+
+  function onVerified() {
+    setPendingEmail(undefined)
+    setEmailInput(undefined)
+    changeEmail.reset()
+    setEmailVerified(true)
   }
 
   const serverError = save.isError && !(save.error instanceof ApiError && save.error.status === 400)
@@ -308,33 +354,169 @@ function ProfileForm({ profile, email, uploading }: { profile: Profile; email: s
             }}
           />
           <div className="flex flex-col gap-2">
-            {/* 変更は 4-3 で作る。今は表示だけ */}
-            <TextField label="メールアドレス" type="email" value={email} readOnly />
+            <TextField
+              label="メールアドレス"
+              type="email"
+              autoComplete="email"
+              value={emailValue}
+              error={emailError}
+              onChange={(e) => {
+                setEmailInput(e.target.value)
+                changeEmail.reset()
+              }}
+            />
             <p className="text-[11px] text-muted">変更すると、新しいメールアドレスに確認コードが届きます。</p>
           </div>
           {serverError && <FormAlert>保存できませんでした。時間をおいてもう一度お試しください</FormAlert>}
+          {changeEmail.isError && <FormAlert>{authErrorMessage(changeEmail.error)}</FormAlert>}
           {save.isSuccess && <FormAlert tone="info">プロフィールを保存しました</FormAlert>}
-          <Button type="submit" variant="secondary" disabled={save.isPending || uploading}>
+          <Button type="submit" variant="secondary" disabled={save.isPending || changeEmail.isPending || uploading}>
             プロフィールを保存
           </Button>
         </form>
+        {pendingEmail && <EmailVerification email={pendingEmail} onVerified={onVerified} />}
+        {emailVerified && (
+          <div className="mt-4">
+            <FormAlert tone="info">メールアドレスを変更しました</FormAlert>
+          </div>
+        )}
       </Card>
     </section>
   )
 }
 
-/** パスワード変更は 4-3 で作る。今は表示だけ（押せない） */
+function EmailVerification({ email, onVerified }: { email: string; onVerified: () => void }) {
+  const queryClient = useQueryClient()
+  const [code, setCode] = useState('')
+  const [codeError, setCodeError] = useState<string>()
+
+  const confirm = useMutation({
+    mutationFn: (confirmationCode: string) => confirmUserAttribute({ userAttributeKey: 'email', confirmationCode }),
+    onSuccess: async () => {
+      // 確認が終わると Cognito のメールアドレスが新しいものになるので取り直す
+      await queryClient.invalidateQueries({ queryKey: ['userAttributes'] })
+      onVerified()
+    },
+  })
+  const resend = useMutation({ mutationFn: () => sendUserAttributeVerificationCode({ userAttributeKey: 'email' }) })
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    const trimmed = code.trim()
+    const message = trimmed ? undefined : '確認コードを入力してください'
+    setCodeError(message)
+    if (message) return
+    resend.reset()
+    confirm.mutate(trimmed)
+  }
+
+  const authError = confirm.error ?? resend.error
+
+  return (
+    <form onSubmit={onSubmit} noValidate aria-label="メールアドレスの確認" className="mt-5 flex flex-col gap-3 border-t border-line pt-5">
+      <p className="text-xs">
+        {email} に確認コードを送信しました。メールに記載された6桁のコードを入力してください。確認が終わるまでは、元のメールアドレスのままです。
+      </p>
+      <FormAlert>{authError ? authErrorMessage(authError) : undefined}</FormAlert>
+      <TextField
+        label="確認コード"
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        maxLength={6}
+        placeholder="123456"
+        value={code}
+        error={codeError}
+        onChange={(e) => setCode(e.target.value)}
+      />
+      <Button type="submit" disabled={confirm.isPending}>
+        メールアドレスを確認する
+      </Button>
+      <p className="text-center text-xs text-muted">
+        コードが届かない場合は
+        {resend.isSuccess ? (
+          <span role="status" className="ml-3 font-bold text-primary-dark">
+            再送信しました
+          </span>
+        ) : (
+          <button
+            type="button"
+            className="ml-3 font-bold text-primary-dark disabled:opacity-50"
+            disabled={resend.isPending}
+            onClick={() => {
+              confirm.reset()
+              resend.mutate()
+            }}
+          >
+            コードを再送信
+          </button>
+        )}
+      </p>
+    </form>
+  )
+}
+
+type PasswordValues = { oldPassword: string; newPassword: string; newPasswordConfirm: string }
+const emptyPasswords: PasswordValues = { oldPassword: '', newPassword: '', newPasswordConfirm: '' }
+
+function validatePasswords(v: PasswordValues): Partial<Record<keyof PasswordValues, string>> {
+  const errors: Partial<Record<keyof PasswordValues, string>> = {}
+  if (!v.oldPassword) errors.oldPassword = '現在のパスワードを入力してください'
+  if (v.newPassword.length < 8) errors.newPassword = 'パスワードは8文字以上で入力してください'
+  if (v.newPassword !== v.newPasswordConfirm) errors.newPasswordConfirm = 'パスワードが一致しません'
+  return errors
+}
+
 function PasswordSection() {
+  const [values, setValues] = useState(emptyPasswords)
+  const [errors, setErrors] = useState<ReturnType<typeof validatePasswords>>({})
+
+  const change = useMutation({
+    mutationFn: (v: PasswordValues) => updatePassword({ oldPassword: v.oldPassword, newPassword: v.newPassword }),
+    onSuccess: () => setValues(emptyPasswords),
+  })
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    const next = validatePasswords(values)
+    setErrors(next)
+    if (Object.keys(next).length > 0) return
+    change.mutate(values)
+  }
+
+  function field(name: keyof PasswordValues) {
+    return {
+      value: values[name],
+      error: errors[name],
+      onChange: (e: ChangeEvent<HTMLInputElement>) => {
+        setValues((v) => ({ ...v, [name]: e.target.value }))
+        change.reset()
+      },
+    }
+  }
+
   return (
     <section className="flex flex-col gap-3">
       <h2 className="font-heading text-sm font-bold">パスワード変更</h2>
       <Card>
-        <div className="flex flex-col gap-4">
-          <PasswordField label="現在のパスワード" placeholder="現在のパスワード" disabled />
-          <PasswordField label="新しいパスワード" placeholder="8文字以上" disabled />
-          <PasswordField label="新しいパスワード（確認用）" placeholder="もう一度入力" disabled />
-          <Button disabled>パスワードを変更する</Button>
-        </div>
+        <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+          <PasswordField label="現在のパスワード" autoComplete="current-password" placeholder="現在のパスワード" {...field('oldPassword')} />
+          <PasswordField label="新しいパスワード" autoComplete="new-password" placeholder="8文字以上" {...field('newPassword')} />
+          <PasswordField
+            label="新しいパスワード（確認用）"
+            autoComplete="new-password"
+            placeholder="もう一度入力"
+            {...field('newPasswordConfirm')}
+          />
+          {change.isError && (
+            <FormAlert>
+              {authErrorMessage(change.error, { NotAuthorizedException: '現在のパスワードが違います' })}
+            </FormAlert>
+          )}
+          {change.isSuccess && <FormAlert tone="info">パスワードを変更しました</FormAlert>}
+          <Button type="submit" disabled={change.isPending}>
+            パスワードを変更する
+          </Button>
+        </form>
       </Card>
     </section>
   )

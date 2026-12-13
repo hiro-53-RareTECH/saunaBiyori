@@ -1,6 +1,15 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { fetchAuthSession, fetchUserAttributes, getCurrentUser, signOut } from 'aws-amplify/auth'
+import {
+  confirmUserAttribute,
+  fetchAuthSession,
+  fetchUserAttributes,
+  getCurrentUser,
+  sendUserAttributeVerificationCode,
+  signOut,
+  updatePassword,
+  updateUserAttributes,
+} from 'aws-amplify/auth'
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Profile } from '../api/profile'
@@ -48,15 +57,13 @@ describe('MyPage', () => {
 
     expect(await screen.findByLabelText('ユーザー名')).toHaveValue('サウナ太郎')
     expect(await screen.findByLabelText('メールアドレス')).toHaveValue('sauna.taro@example.com')
-    expect(screen.getByLabelText('メールアドレス')).toHaveAttribute('readonly')
     expect(screen.getByText('サ', { selector: 'div' })).toBeInTheDocument()
     const total = screen.getByRole('region', { name: '総記録数' })
     expect(within(total).getByText('24')).toBeInTheDocument()
     expect(within(total).getByText('これまでのサ活記録')).toBeInTheDocument()
-    // 画像がなければ削除ボタンは出さない。4-3 の機能は表示だけ
+    // 画像がなければ削除ボタンは出さない
     expect(screen.getByRole('button', { name: '画像を変更' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: '画像を削除' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'パスワードを変更する' })).toBeDisabled()
   })
 
   it('ユーザー名を前後の空白を除いて保存し、表示を変える', async () => {
@@ -245,6 +252,166 @@ describe('MyPage', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('画像を設定できませんでした')
       expect(screen.getByText('サ', { selector: 'div' })).toBeInTheDocument()
+    })
+  })
+
+  describe('メールアドレス変更', () => {
+    function cognitoError(name: string) {
+      return Object.assign(new Error(name), { name })
+    }
+
+    async function changeEmailTo(value: string) {
+      const input = await screen.findByLabelText('メールアドレス')
+      await screen.findByDisplayValue('sauna.taro@example.com')
+      await userEvent.clear(input)
+      await userEvent.type(input, value)
+      await userEvent.click(screen.getByRole('button', { name: 'プロフィールを保存' }))
+    }
+
+    beforeEach(() => {
+      // 「確認まで元のメールアドレスを有効にする」設定では、確認コードの入力が次の手順になる
+      vi.mocked(updateUserAttributes).mockResolvedValue({
+        email: { isUpdated: false, nextStep: { updateAttributeStep: 'CONFIRM_ATTRIBUTE_WITH_CODE' } },
+      } as Awaited<ReturnType<typeof updateUserAttributes>>)
+    })
+
+    it('メールアドレスを変えなければ Cognito を呼ばず、確認コードの欄も出さない', async () => {
+      fakeServer(taro)
+      renderRoute('/mypage')
+      await screen.findByDisplayValue('sauna.taro@example.com')
+
+      await userEvent.click(screen.getByRole('button', { name: 'プロフィールを保存' }))
+
+      expect(await screen.findByRole('status')).toHaveTextContent('プロフィールを保存しました')
+      expect(updateUserAttributes).not.toHaveBeenCalled()
+      expect(screen.queryByLabelText('確認コード')).not.toBeInTheDocument()
+    })
+
+    it('変えたら確認コードの欄を出し、確認できたら新しいメールアドレスを表示する', async () => {
+      fakeServer(taro)
+      vi.mocked(confirmUserAttribute).mockImplementation(async () => {
+        vi.mocked(fetchUserAttributes).mockResolvedValue({ email: 'new@example.com' })
+      })
+      renderRoute('/mypage')
+
+      await changeEmailTo('new@example.com')
+
+      expect(await screen.findByLabelText('確認コード')).toBeInTheDocument()
+      expect(updateUserAttributes).toHaveBeenCalledWith({ userAttributes: { email: 'new@example.com' } })
+      expect(putCalls()).toHaveLength(1)
+      // 確認が終わるまでカードは元のメールアドレス
+      expect(screen.getByText('sauna.taro@example.com', { selector: 'p' })).toBeInTheDocument()
+
+      await userEvent.type(screen.getByLabelText('確認コード'), '123456')
+      await userEvent.click(screen.getByRole('button', { name: 'メールアドレスを確認する' }))
+
+      expect(await screen.findByText('メールアドレスを変更しました')).toBeInTheDocument()
+      expect(confirmUserAttribute).toHaveBeenCalledWith({ userAttributeKey: 'email', confirmationCode: '123456' })
+      expect(screen.getByText('new@example.com', { selector: 'p' })).toBeInTheDocument()
+      expect(screen.getByLabelText('メールアドレス')).toHaveValue('new@example.com')
+      expect(screen.queryByLabelText('確認コード')).not.toBeInTheDocument()
+    })
+
+    it('コードを再送信できる', async () => {
+      fakeServer(taro)
+      vi.mocked(sendUserAttributeVerificationCode).mockResolvedValue({} as never)
+      renderRoute('/mypage')
+
+      await changeEmailTo('new@example.com')
+      await userEvent.click(await screen.findByRole('button', { name: 'コードを再送信' }))
+
+      expect(await screen.findByText('再送信しました')).toBeInTheDocument()
+      expect(sendUserAttributeVerificationCode).toHaveBeenCalledWith({ userAttributeKey: 'email' })
+    })
+
+    it('形式が正しくなければ Cognito を呼ばない', async () => {
+      fakeServer(taro)
+      renderRoute('/mypage')
+
+      await changeEmailTo('not-an-email')
+
+      expect(await screen.findByText('メールアドレスの形式が正しくありません')).toBeInTheDocument()
+      expect(updateUserAttributes).not.toHaveBeenCalled()
+      expect(putCalls()).toHaveLength(0)
+    })
+
+    it.each([
+      ['AliasExistsException', 'このメールアドレスはすでに使われています'],
+      ['LimitExceededException', '送信回数の上限に達しました'],
+    ])('変更の %s を日本語で表示する', async (name, message) => {
+      fakeServer(taro)
+      vi.mocked(updateUserAttributes).mockRejectedValue(cognitoError(name))
+      renderRoute('/mypage')
+
+      await changeEmailTo('used@example.com')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(screen.queryByLabelText('確認コード')).not.toBeInTheDocument()
+    })
+
+    it.each([
+      ['CodeMismatchException', '確認コードが正しくありません'],
+      ['ExpiredCodeException', '確認コードの有効期限が切れています'],
+      ['LimitExceededException', '送信回数の上限に達しました'],
+    ])('確認の %s を日本語で表示する', async (name, message) => {
+      fakeServer(taro)
+      vi.mocked(confirmUserAttribute).mockRejectedValue(cognitoError(name))
+      renderRoute('/mypage')
+
+      await changeEmailTo('new@example.com')
+      await userEvent.type(await screen.findByLabelText('確認コード'), '000000')
+      await userEvent.click(screen.getByRole('button', { name: 'メールアドレスを確認する' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(screen.getByText('sauna.taro@example.com', { selector: 'p' })).toBeInTheDocument()
+    })
+  })
+
+  describe('パスワード変更', () => {
+    async function fillPasswords(oldPassword: string, newPassword: string, confirm: string) {
+      await userEvent.type(await screen.findByLabelText('現在のパスワード'), oldPassword)
+      await userEvent.type(screen.getByLabelText('新しいパスワード'), newPassword)
+      await userEvent.type(screen.getByLabelText('新しいパスワード（確認用）'), confirm)
+      await userEvent.click(screen.getByRole('button', { name: 'パスワードを変更する' }))
+    }
+
+    it('成功したら入力欄を空にして結果を表示する', async () => {
+      fakeServer(taro)
+      vi.mocked(updatePassword).mockResolvedValue()
+      renderRoute('/mypage')
+
+      await fillPasswords('oldpass123', 'newpass123', 'newpass123')
+
+      expect(await screen.findByText('パスワードを変更しました')).toBeInTheDocument()
+      expect(updatePassword).toHaveBeenCalledWith({ oldPassword: 'oldpass123', newPassword: 'newpass123' })
+      expect(screen.getByLabelText('現在のパスワード')).toHaveValue('')
+      expect(screen.getByLabelText('新しいパスワード')).toHaveValue('')
+      expect(screen.getByLabelText('新しいパスワード（確認用）')).toHaveValue('')
+    })
+
+    it('確認用が一致しなければ Cognito を呼ばない', async () => {
+      fakeServer(taro)
+      renderRoute('/mypage')
+
+      await fillPasswords('oldpass123', 'newpass123', 'newpass999')
+
+      expect(await screen.findByText('パスワードが一致しません')).toBeInTheDocument()
+      expect(updatePassword).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['NotAuthorizedException', '現在のパスワードが違います'],
+      ['InvalidPasswordException', 'パスワードは8文字以上で入力してください'],
+      ['LimitExceededException', '送信回数の上限に達しました'],
+    ])('%s を日本語で表示し、入力は残す', async (name, message) => {
+      fakeServer(taro)
+      vi.mocked(updatePassword).mockRejectedValue(Object.assign(new Error(name), { name }))
+      renderRoute('/mypage')
+
+      await fillPasswords('wrongpass', 'newpass123', 'newpass123')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(screen.getByLabelText('現在のパスワード')).toHaveValue('wrongpass')
     })
   })
 })
