@@ -3,10 +3,10 @@
 ## 構成（まだないものは、作るときにこの名前で作る）
 - `src/pages/` 画面（1画面1ファイル。ファイル名は docs/screens.md の画面IDに合わせる）
 - `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う
-- `src/api/` APIを呼ぶ関数。画面から `fetch` を直接呼ばず、`src/api/client.ts` の `apiFetch()` を通す（1章で `fetchAuthSession()` のトークンを付ける）
-- `src/auth/` Amplify（Cognito）関連。`RequireAuth`（認証が必要な画面のガード）と `ensureProfile()`
+- `src/api/` APIを呼ぶ関数。画面から `fetch` を直接呼ばず、`src/api/client.ts` の `apiFetch()` を通す（`fetchAuthSession()` のアクセストークンを `Authorization: Bearer` で付ける）
+- `src/auth/` Amplify（Cognito）関連。`RequireAuth`（認証が必要な画面のガード）、`GuestOnly`（ログイン前の画面。ログイン済みなら /records へ）、`ensureProfile()`、Cognito のエラーの日本語化（`errors.ts`）
 - `src/routes.tsx` ルーティング。URLは docs/screens.md のとおり
-- `src/pages/DesignPreview.tsx` は 0章の確認用の仮画面。1章で `/` を Start 画面にしたら削除する
+- `src/pages/RecordListPlaceholder.tsx` は 1章の動作確認用の仮画面（/records）。2章で RecordList に置き換え、仮のログアウトボタンは 4章のマイページに移す
 
 ## 決まりごと
 - サーバーのデータ取得・更新は TanStack Query を使う（`useQuery` / `useMutation`）
@@ -25,7 +25,8 @@
 
 ## テスト（Vitest + Testing Library）
 - テストファイルは対象の隣に `*.test.tsx`。共通の設定は `src/test/setup.ts`
-- 画面のテストは `createMemoryRouter(routes, { initialEntries: ['/...'] })` で URL を指定して描画する（例: `src/routes.test.tsx`）
+- 画面のテストは `src/test/renderRoute.tsx` の `renderRoute('/...')`（`createMemoryRouter(routes)` ＋ QueryClient）で URL を指定して描画する（例: `src/routes.test.tsx`）
+- `aws-amplify/auth` は `vi.mock('aws-amplify/auth')` でモックする。モックはテストごとに `src/test/setup.ts` でリセットされるので、戻り値は各テスト（`beforeEach`）で決める
 - 要素はロールやラベルで取得する（`getByRole`・`getByLabelText`）。部品はラベル・`aria-*` を付けて作る
 
 ## コマンド

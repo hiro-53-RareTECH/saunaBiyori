@@ -47,6 +47,10 @@
 | 41 | users に行がないとき、GET /api/profile は 404、それ以外の /api は 403（`CurrentUserResolver.require`） | プロフィール作成前に記録などを作らせない。404 にすると「記録がない」と区別できないため 403 にする |
 | 42 | GET /api/profile の profileImageUrl は、画像機能（4章）までは常に null | 1章では画像を扱わない。レスポンスの形は先に docs/api.md に合わせておく |
 | 43 | DB の状態に依存する API のテストは `@SpringBootTest` ＋ MockMvc ＋ `jwt()` ＋ `@Transactional`（sauna_test）。token_use・client_id は検証ロジックの単体テスト | `@WebMvcTest` で Service をモックすると、409・他人のデータなど DB の状態による動きを確かめられない。`jwt()` は JwtDecoder を通らない |
+| 44 | ログイン済みで /、/login、/signup を開いたら /records へ移動する（`GuestOnly`）。/signup/confirm にはガードを付けない | ログイン前の画面にログインしたまま戻らないようにする。確認画面は自動ログイン後に自分で /records へ移動するため |
+| 45 | 確認コードの入力後に自動ログイン（autoSignIn）できないとき（Login から来た・途中でリロードした）は、/login へ移動して「登録が完了しました。ログインしてください」を表示する | Amplify の autoSignIn は signUp を呼んだ画面の状態（メモリ）にしか残らない。パスワードを画面間で持ち回らない |
+| 46 | ログイン後の ensureProfile() が失敗したら signOut してエラーを表示する | プロフィール（users の行）がないままログイン状態が残ると、/records 以降の API がすべて 403 になる |
+| 47 | Cognito のエラーは `src/auth/errors.ts` で `error.name` から日本語にする。上限系（LimitExceeded・TooManyRequests・TooManyFailedAttempts）は同じ文言。知らないエラーは共通の文言 | 画面ごとに文言がぶれないようにする |
 
 ## docs と実装の食い違い（どちらに合わせたか）
 
