@@ -7,6 +7,7 @@ import com.saunabiyori.profile.User;
 import com.saunabiyori.storage.StorageService;
 import com.saunabiyori.storage.StorageService.ObjectInfo;
 import java.time.Duration;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -139,5 +140,19 @@ public class PhotoService {
 		return photoRepository.findBySaunaRecordIdOrderBySortOrderAsc(recordId).stream()
 				.map(photo -> new PhotoUrl(photo.getId(), storageService.presignGet(photo.getS3Key(), VIEW_URL_TTL)))
 				.toList();
+	}
+
+	/**
+	 * 一覧のサムネイル（sort_order 0 の写真）の署名付きURLを、記録の id ごとに返す。写真がない記録は含まれない。
+	 * ページの記録をまとめて1回のクエリで取る（記録ごとにクエリを投げない）。記録は自分のものか確認済みのものを渡す。
+	 */
+	@Transactional(readOnly = true)
+	public Map<Long, String> thumbnailUrlsOf(Collection<Long> recordIds) {
+		if (recordIds.isEmpty()) {
+			return Map.of();
+		}
+		return photoRepository.findBySaunaRecordIdInAndSortOrder(recordIds, (short) 0).stream()
+				.collect(Collectors.toMap(SaunaPhoto::getSaunaRecordId,
+						photo -> storageService.presignGet(photo.getS3Key(), VIEW_URL_TTL)));
 	}
 }

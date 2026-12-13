@@ -15,4 +15,10 @@ public interface SaunaPhotoRepository extends JpaRepository<SaunaPhoto, Long> {
 
 	/** 記録の写真を表示順（sort_order）で。記録は呼び出し側で user_id を確認済みのものを渡す。 */
 	List<SaunaPhoto> findBySaunaRecordIdOrderBySortOrderAsc(Long saunaRecordId);
+
+	/**
+	 * 複数の記録の、指定した表示順の写真を1回のクエリで（一覧のサムネイル＝sort_order 0）。
+	 * 記録は呼び出し側で user_id を確認済みのものを渡す。
+	 */
+	List<SaunaPhoto> findBySaunaRecordIdInAndSortOrder(Collection<Long> saunaRecordIds, short sortOrder);
 }
