@@ -31,7 +31,7 @@
 - RecordList: 並び替えチップ（新しい順・古い順・評価が高い順・お気に入り優先）。並びを変えたら1ページ目へ
 - RecordList / RecordDetail: 削除は確認ダイアログ（「本当に削除しますか？」）を出してから
 - MyPage: アイコンを押すとファイル選択。メールアドレスを変えると確認コード入力欄を表示
-- PasswordReset / NewPassword / PasswordChanged: ログイン済みでも開ける（ガードなし）。登録されていないメールアドレスでも、登録済みと同じく NewPassword へ進む（docs/decisions.md #40）
+- PasswordReset / NewPassword / PasswordChanged: ログイン済みでも開ける（ガードなし）。登録されていないメールアドレスでも、登録済みと同じく NewPassword へ進む（docs/decisions.md #41）
 - NewPassword: email のクエリがなければ PasswordReset へ戻す。新しいパスワード（確認用）の一致は画面でチェックする。ログイン済みで変更した場合は、ログアウトしてから PasswordChanged へ
 
 ## ボタンごとの遷移（デザインのリンク設定から作成）
