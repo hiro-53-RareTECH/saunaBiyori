@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -134,15 +134,6 @@ describe('RecordForm（作成）', () => {
     expect(screen.getByLabelText('サウナ施設名')).toHaveAccessibleDescription('施設名は100文字以内で入力してください')
 
     expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  it('写真の追加は準備中で、押せない', async () => {
-    await openForm()
-
-    expect(screen.getByText(/写真の追加は準備中です/)).toBeInTheDocument()
-    for (const button of screen.getAllByRole('button', { name: '写真を追加（準備中）' })) {
-      expect(button).toBeDisabled()
-    }
   })
 
   it('× で前の画面に戻る', async () => {
@@ -306,5 +297,293 @@ describe('RecordForm（編集）', () => {
     await userEvent.click(screen.getByRole('button', { name: '閉じる' }))
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/records/7'))
+  })
+})
+
+describe('RecordForm（写真）', () => {
+  const S3 = 'http://localhost:9000/sauna-photos'
+  let failPutFor: string | undefined
+  let nextPhotoId = 101
+  const user = userEvent.setup({ applyAccept: false })
+
+  const savedWithPhotos: SaunaRecord = {
+    id: 7,
+    saunaName: '森のサウナ湯屋',
+    visitDay: '2026-09-20',
+    photos: [
+      { id: 1, url: `${S3}/users/1/photos/a.jpg?X-Amz-Signature=a` },
+      { id: 2, url: `${S3}/users/1/photos/b.jpg?X-Amz-Signature=b` },
+    ],
+    saunaRoom: 4.5,
+    coldBath: 4.8,
+    relaxationArea: 4.3,
+    overallScore: 4.6,
+    favorite: false,
+    feedback: null,
+  }
+
+  function file(name: string, type = 'image/jpeg', size?: number) {
+    const f = new File(['x'], name, { type })
+    if (size !== undefined) Object.defineProperty(f, 'size', { value: size })
+    return f
+  }
+
+  function calls(method: string, match: (url: string) => boolean) {
+    return fetchMock.mock.calls.filter(([url, init]) => init?.method === method && match(String(url)))
+  }
+
+  function sentRecord(method: 'POST' | 'PUT') {
+    const [call] = calls(method, (url) => url.startsWith('/api/sauna-records'))
+    return JSON.parse(call[1]?.body as string) as { photoIds: number[] }
+  }
+
+  /** 枠の画像（alt="" の装飾なのでロールでは取れない） */
+  function imageIn(slot: HTMLElement) {
+    return slot.querySelector('img')
+  }
+
+  async function pick(...files: File[]) {
+    await user.upload(screen.getByLabelText('写真を選ぶ'), files)
+  }
+
+  beforeEach(() => {
+    vi.mocked(getCurrentUser).mockResolvedValue({ userId: 'sub-1', username: 'sub-1' })
+    vi.mocked(fetchAuthSession).mockResolvedValue({
+      tokens: { accessToken: { toString: () => 'access-token' } },
+    } as Awaited<ReturnType<typeof fetchAuthSession>>)
+    // jsdom には createObjectURL がない
+    Object.assign(URL, {
+      createObjectURL: vi.fn((f: File) => `blob:${f.name}`),
+      revokeObjectURL: vi.fn(),
+    })
+    failPutFor = undefined
+    nextPhotoId = 101
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (url === '/api/photos/upload-url' && method === 'POST') {
+        const id = nextPhotoId++
+        return json(201, { photoId: id, uploadUrl: `${S3}/users/1/photos/${id}.jpg?X-Amz-Signature=s` })
+      }
+      if (url.startsWith(S3) && method === 'PUT') {
+        if (failPutFor && url.includes(failPutFor)) return new Response(null, { status: 403 })
+        return new Response(null, { status: 200 })
+      }
+      if (/^\/api\/photos\/\d+\/complete$/.test(url) && method === 'POST') return new Response(null, { status: 204 })
+      if (url === '/api/sauna-records' && method === 'POST') {
+        const body = JSON.parse(init?.body as string) as { photoIds: number[] }
+        return json(201, { ...created, photos: body.photoIds.map((id) => ({ id, url: `${S3}/${id}` })) })
+      }
+      if (url === '/api/sauna-records/7' && method === 'PUT') {
+        const body = JSON.parse(init?.body as string) as { photoIds: number[] }
+        return json(200, { ...savedWithPhotos, photos: body.photoIds.map((id) => ({ id, url: `${S3}/${id}` })) })
+      }
+      if (url === '/api/sauna-records/7') return json(200, savedWithPhotos)
+      return json(404, { message: '見つかりません' })
+    })
+  })
+
+  it('3枚選ぶと 1枚ずつ upload-url → S3 へ PUT → complete し、投稿の photoIds は選んだ順', async () => {
+    await openForm()
+    await user.type(screen.getByLabelText('サウナ施設名'), '森のサウナ湯屋')
+
+    await pick(file('a.jpg'), file('b.png', 'image/png'), file('c.jpg'))
+
+    await waitFor(() => expect(calls('POST', (url) => url.endsWith('/complete'))).toHaveLength(3))
+    // upload-url は形式とサイズを送る。Authorization を付ける
+    const [first] = calls('POST', (url) => url === '/api/photos/upload-url')
+    expect(JSON.parse(first[1]?.body as string)).toEqual({ contentType: 'image/jpeg', size: 1 })
+    expect(new Headers(first[1]?.headers).get('Authorization')).toBe('Bearer access-token')
+    // S3 への PUT は Content-Type だけで、Authorization は付けない
+    const puts = calls('PUT', (url) => url.startsWith(S3))
+    expect(puts).toHaveLength(3)
+    expect(puts[1][1]?.headers).toEqual({ 'Content-Type': 'image/png' })
+    expect(new Headers(puts[1][1]?.headers).has('Authorization')).toBe(false)
+
+    expect(screen.getByRole('button', { name: '写真1（サムネイル）' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '写真を追加' })).toHaveLength(2)
+
+    await user.click(screen.getByRole('button', { name: '投稿する' }))
+    await screen.findByRole('heading', { name: '森のサウナ湯屋' })
+    expect(sentRecord('POST').photoIds).toEqual([101, 102, 103])
+  })
+
+  it('アップロード中は枠に「アップロード中」を出し、投稿ボタンを押せない', async () => {
+    let release: () => void = () => {}
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input, init) => {
+      if (String(input).startsWith(S3)) {
+        return new Promise((resolve) => {
+          release = () => resolve(new Response(null, { status: 200 }))
+        })
+      }
+      return original(input, init)
+    })
+    await openForm()
+
+    await pick(file('a.jpg'))
+
+    expect(await screen.findByRole('button', { name: '写真1（サムネイル）（アップロード中）' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '写真をアップロード中…' })).toBeDisabled()
+
+    release()
+    expect(await screen.findByRole('button', { name: '投稿する' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '写真1（サムネイル）' })).toBeInTheDocument()
+  })
+
+  it('HEIC や 10MB を超える写真は送らずにエラーを出す', async () => {
+    await openForm()
+
+    await pick(file('IMG_0001.HEIC', 'image/heic'))
+    expect(screen.getByRole('alert')).toHaveTextContent('jpg か png の写真を選んでください')
+
+    await pick(file('big.jpg', 'image/jpeg', 11 * 1024 * 1024))
+    expect(screen.getByRole('alert')).toHaveTextContent('10MB以下の写真を選んでください')
+
+    // ちょうど 10MB は選べる
+    await pick(file('just.jpg', 'image/jpeg', 10 * 1024 * 1024))
+    await waitFor(() => expect(calls('POST', (url) => url.endsWith('/complete'))).toHaveLength(1))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(calls('POST', (url) => url === '/api/photos/upload-url')).toHaveLength(1)
+  })
+
+  it('5枚を超える分は追加しない', async () => {
+    await openForm()
+
+    await pick(file('1.jpg'), file('2.jpg'), file('3.jpg'), file('4.jpg'), file('5.jpg'), file('6.jpg'))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('写真は最大5枚までです')
+    expect(screen.queryByRole('button', { name: '写真を追加' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^写真5/ })).toBeInTheDocument()
+    expect(calls('POST', (url) => url === '/api/photos/upload-url')).toHaveLength(5)
+  })
+
+  it('アップロードに失敗した写真は枠にエラーを出し、削除でき、photoIds に入らない', async () => {
+    failPutFor = '/102.jpg'
+    await openForm()
+    await user.type(screen.getByLabelText('サウナ施設名'), '森のサウナ湯屋')
+
+    await pick(file('a.jpg'), file('b.jpg'))
+
+    const failed = await screen.findByRole('button', { name: '写真2（アップロードに失敗しました）' })
+    expect(calls('POST', (url) => url === '/api/photos/102/complete')).toHaveLength(0)
+    await user.click(failed)
+    const menu = screen.getByRole('menu', { name: '写真2の操作' })
+    expect(within(menu).queryByRole('menuitem', { name: 'サムネイルにする' })).not.toBeInTheDocument()
+    await user.click(within(menu).getByRole('menuitem', { name: '削除' }))
+
+    expect(screen.queryByRole('button', { name: /^写真2/ })).not.toBeInTheDocument()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:b.jpg')
+    await user.click(screen.getByRole('button', { name: '投稿する' }))
+    await screen.findByRole('heading', { name: '森のサウナ湯屋' })
+    expect(sentRecord('POST').photoIds).toEqual([101])
+  })
+
+  it('「サムネイルにする」で先頭に移り、「削除」では API を呼ばない', async () => {
+    await openForm()
+    await user.type(screen.getByLabelText('サウナ施設名'), '森のサウナ湯屋')
+    await pick(file('a.jpg'), file('b.jpg'), file('c.jpg'))
+    await waitFor(() => expect(calls('POST', (url) => url.endsWith('/complete'))).toHaveLength(3))
+
+    // 3枚目（c）をサムネイルに
+    await user.click(screen.getByRole('button', { name: '写真3' }))
+    await user.click(screen.getByRole('menuitem', { name: 'サムネイルにする' }))
+    expect(imageIn(screen.getByRole('button', { name: '写真1（サムネイル）' }))).toHaveAttribute(
+      'src',
+      'blob:c.jpg',
+    )
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+
+    // 2枚目（a）を削除
+    const before = fetchMock.mock.calls.length
+    await user.click(screen.getByRole('button', { name: '写真2' }))
+    await user.click(screen.getByRole('menuitem', { name: '削除' }))
+    expect(fetchMock.mock.calls.length).toBe(before)
+
+    await user.click(screen.getByRole('button', { name: '投稿する' }))
+    await screen.findByRole('heading', { name: '森のサウナ湯屋' })
+    expect(sentRecord('POST').photoIds).toEqual([103, 102])
+  })
+
+  it('メニューは Esc で閉じ、先頭の写真には「サムネイルにする」を出さない', async () => {
+    await openForm()
+    await pick(file('a.jpg'))
+    await waitFor(() => expect(calls('POST', (url) => url.endsWith('/complete'))).toHaveLength(1))
+
+    await user.click(screen.getByRole('button', { name: '写真1（サムネイル）' }))
+    expect(screen.getByRole('menuitem', { name: '削除' })).toHaveFocus()
+    expect(screen.queryByRole('menuitem', { name: 'サムネイルにする' })).not.toBeInTheDocument()
+
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  it('API の 400（photoIds）を写真欄に表示する', async () => {
+    const original = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation((input, init) =>
+      String(input) === '/api/sauna-records' && init?.method === 'POST'
+        ? Promise.resolve(json(400, { message: '入力内容に誤りがあります', errors: { photoIds: '選べない写真が含まれています' } }))
+        : original(input, init),
+    )
+    await openForm()
+    await user.type(screen.getByLabelText('サウナ施設名'), '森のサウナ湯屋')
+
+    await user.click(screen.getByRole('button', { name: '投稿する' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('選べない写真が含まれています')
+  })
+
+  describe('編集', () => {
+    async function openEditWithPhotos() {
+      const result = renderRoute('/records/7/edit')
+      await screen.findByDisplayValue('森のサウナ湯屋')
+      return result
+    }
+
+    it('保存済みの写真を署名付きURLで表示する', async () => {
+      await openEditWithPhotos()
+
+      const thumbnail = screen.getByRole('button', { name: '写真1（サムネイル）' })
+      expect(imageIn(thumbnail)).toHaveAttribute('src', savedWithPhotos.photos[0].url)
+      expect(imageIn(screen.getByRole('button', { name: '写真2' }))).toHaveAttribute(
+        'src',
+        savedWithPhotos.photos[1].url,
+      )
+      expect(screen.getAllByRole('button', { name: '写真を追加' })).toHaveLength(3)
+    })
+
+    it('何も変えずに更新しても、写真は消えない（photoIds はそのまま）', async () => {
+      await openEditWithPhotos()
+
+      await user.click(screen.getByRole('button', { name: '更新する' }))
+
+      await screen.findByRole('heading', { name: '森のサウナ湯屋' })
+      expect(sentRecord('PUT').photoIds).toEqual([1, 2])
+      expect(calls('POST', (url) => url.startsWith('/api/photos'))).toHaveLength(0)
+    })
+
+    it('2枚目をサムネイルにして更新すると photoIds の順が変わる', async () => {
+      await openEditWithPhotos()
+
+      await user.click(screen.getByRole('button', { name: '写真2' }))
+      await user.click(screen.getByRole('menuitem', { name: 'サムネイルにする' }))
+      await user.click(screen.getByRole('button', { name: '更新する' }))
+
+      await screen.findByRole('heading', { name: '森のサウナ湯屋' })
+      expect(sentRecord('PUT').photoIds).toEqual([2, 1])
+    })
+
+    it('写真を追加して更新すると、保存済みの写真の後ろに付く', async () => {
+      await openEditWithPhotos()
+
+      await pick(file('new.jpg'))
+      await waitFor(() => expect(screen.getByRole('button', { name: '更新する' })).toBeEnabled())
+      await user.click(screen.getByRole('button', { name: '更新する' }))
+
+      await screen.findByRole('heading', { name: '森のサウナ湯屋' })
+      expect(sentRecord('PUT').photoIds).toEqual([1, 2, 101])
+    })
   })
 })

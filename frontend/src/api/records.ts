@@ -6,7 +6,7 @@ export type SaunaRecord = {
   saunaName: string
   /** YYYY-MM-DD */
   visitDay: string
-  /** sort_order 順。先頭がサムネイル。写真機能（3章）までは常に空 */
+  /** sort_order 順。先頭がサムネイル。url は署名付き（1時間有効） */
   photos: { id: number; url: string }[]
   saunaRoom: number
   coldBath: number
@@ -20,7 +20,7 @@ export type SaunaRecord = {
 export type SaunaRecordInput = {
   saunaName: string
   visitDay: string
-  /** 表示順。写真機能（3章）までは空の配列だけ受け付ける */
+  /** 表示順（先頭がサムネイル）。0〜5件。complete 済みの自分の写真だけ。編集で外した写真はサーバーで削除される */
   photoIds: number[]
   saunaRoom: number
   coldBath: number
@@ -48,7 +48,7 @@ export function updateRecord(id: number, input: SaunaRecordInput): Promise<Sauna
   })
 }
 
-/** 削除（204）。写真の S3 オブジェクトの削除は 3章で API 側に足す */
+/** 削除（204）。写真の S3 オブジェクトの削除は roadmap 3章の最後の項目で API 側に足す */
 export function deleteRecord(id: number): Promise<void> {
   return apiFetch<void>(`/api/sauna-records/${id}`, { method: 'DELETE' })
 }
