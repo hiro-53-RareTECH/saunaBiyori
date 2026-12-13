@@ -2,6 +2,8 @@ package com.saunabiyori.record;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -33,7 +35,7 @@ import software.amazon.awssdk.services.s3.model.S3Exception;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 編集で photoIds から外した写真が、コミット後に S3 からも消えること。
+ * 編集で photoIds から外した写真と、削除した記録の写真が、コミット後に S3 からも消えること。
  * S3 の削除はコミット後に行うので、このクラスは @Transactional を付けない（データは @AfterEach で消す）。
  * S3 は compose の s3 サービスのテスト用バケット（docs/decisions.md #57）。
  */
@@ -62,7 +64,10 @@ class RecordPhotoDeletionTest {
 
 	private final JsonMapper json = JsonMapper.builder().build();
 	private final UUID sub = UUID.randomUUID();
+	private final UUID otherSub = UUID.randomUUID();
 	private User me;
+	private User other;
+	private String otherKey;
 	private String keptKey;
 	private String removedKey;
 
@@ -70,6 +75,8 @@ class RecordPhotoDeletionTest {
 	void setUp() {
 		ensureBucket();
 		me = userRepository.save(new User(sub, "さうな太郎"));
+		other = userRepository.save(new User(otherSub, "さうな花子"));
+		otherKey = "users/" + other.getId() + "/photos/" + UUID.randomUUID() + ".jpg";
 		keptKey = "users/" + me.getId() + "/photos/" + UUID.randomUUID() + ".jpg";
 		removedKey = "users/" + me.getId() + "/photos/" + UUID.randomUUID() + ".jpg";
 	}
@@ -78,8 +85,10 @@ class RecordPhotoDeletionTest {
 	void cleanUp() {
 		// 記録・写真の行は users の ON DELETE CASCADE で消える
 		userRepository.deleteById(me.getId());
+		userRepository.deleteById(other.getId());
 		storageService.delete(keptKey);
 		storageService.delete(removedKey);
+		storageService.delete(otherKey);
 	}
 
 	@Test
@@ -126,10 +135,52 @@ class RecordPhotoDeletionTest {
 		assertThat(storageService.head(keptKey)).isPresent();
 	}
 
+	@Test
+	void deletedRecordPhotosAreDeletedFromS3AfterCommit() throws Exception {
+		SaunaPhoto first = uploadedPhoto(keptKey);
+		SaunaPhoto second = uploadedPhoto(removedKey);
+		long id = createRecord(sub, List.of(first.getId(), second.getId()));
+
+		mockMvc.perform(delete("/api/sauna-records/{id}", id).with(as(sub)))
+				.andExpect(status().isNoContent());
+
+		assertThat(photoRepository.findById(first.getId())).isEmpty();
+		assertThat(photoRepository.findById(second.getId())).isEmpty();
+		assertThat(storageService.head(keptKey)).isEmpty();
+		assertThat(storageService.head(removedKey)).isEmpty();
+	}
+
+	@Test
+	void deletingOthersRecordIsNotFoundAndKeepsTheirPhotos() throws Exception {
+		SaunaPhoto theirs = uploadedPhoto(other, otherKey);
+		long id = createRecord(otherSub, List.of(theirs.getId()));
+
+		mockMvc.perform(delete("/api/sauna-records/{id}", id).with(as(sub)))
+				.andExpect(status().isNotFound());
+
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(otherSub)))
+				.andExpect(status().isOk());
+		assertThat(photoRepository.findById(theirs.getId())).isPresent();
+		assertThat(storageService.head(otherKey)).isPresent();
+	}
+
+	private long createRecord(UUID owner, List<Long> photoIds) throws Exception {
+		String res = mockMvc.perform(post("/api/sauna-records").with(as(owner))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(json.writeValueAsString(body(photoIds))))
+				.andExpect(status().isCreated())
+				.andReturn().getResponse().getContentAsString();
+		return json.readTree(res).get("id").asLong();
+	}
+
 	private SaunaPhoto uploadedPhoto(String key) {
+		return uploadedPhoto(me, key);
+	}
+
+	private SaunaPhoto uploadedPhoto(User owner, String key) {
 		s3Client.putObject(p -> p.bucket(s3Properties.bucket()).key(key).contentType("image/jpeg"),
 				RequestBody.fromBytes(new byte[] { 1, 2, 3 }));
-		SaunaPhoto photo = new SaunaPhoto(me.getId(), key, "image/jpeg", 3);
+		SaunaPhoto photo = new SaunaPhoto(owner.getId(), key, "image/jpeg", 3);
 		photo.markUploaded(3);
 		return photoRepository.save(photo);
 	}

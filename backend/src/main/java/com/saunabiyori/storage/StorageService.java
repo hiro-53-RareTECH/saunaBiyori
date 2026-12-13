@@ -1,6 +1,7 @@
 package com.saunabiyori.storage;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -73,33 +74,43 @@ public class StorageService {
 
 	/**
 	 * DB のトランザクションがコミットされた後に削除する（ロールバックされたら削除しない）。
-	 * 削除の失敗はログに出すだけ（DB の変更は確定済み。残ったオブジェクトは使われないだけ）。
+	 * 削除の失敗は例外にせず、context（「記録 id=12 の削除」など）と残ったキーをすべて ERROR で1行に出す。
+	 * DB の行はもうないので、残ったオブジェクトは孤立ファイルになる（ログで検索して手で消す。docs/decisions.md #60）。
 	 * トランザクションの外で呼ばれたら、その場で削除する。
 	 */
-	public void deleteAfterCommit(Collection<String> keys) {
+	public void deleteAfterCommit(Collection<String> keys, String context) {
 		if (keys.isEmpty()) {
 			return;
 		}
 		List<String> targets = List.copyOf(keys);
 		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-			deleteQuietly(targets);
+			deleteQuietly(targets, context);
 			return;
 		}
 		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
 			@Override
 			public void afterCommit() {
-				deleteQuietly(targets);
+				deleteQuietly(targets, context);
 			}
 		});
 	}
 
-	private void deleteQuietly(List<String> keys) {
+	private void deleteQuietly(List<String> keys, String context) {
+		List<String> failed = new ArrayList<>();
+		RuntimeException firstError = null;
 		for (String key : keys) {
 			try {
 				delete(key);
 			} catch (RuntimeException e) {
-				log.warn("S3 のオブジェクトを削除できませんでした: {}", key, e);
+				failed.add(key);
+				if (firstError == null) {
+					firstError = e;
+				}
 			}
+		}
+		if (!failed.isEmpty()) {
+			log.error("S3 のオブジェクトを削除できませんでした（{}）。孤立ファイルとして残っています: keys={}", context, failed,
+					firstError);
 		}
 	}
 

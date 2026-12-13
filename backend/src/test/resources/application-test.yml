@@ -12,6 +12,9 @@ app:
     bucket: ${TEST_S3_BUCKET:sauna-photos-test}
     endpoint: ${TEST_S3_ENDPOINT:http://s3:9000}
     public-endpoint: ${TEST_S3_ENDPOINT:http://s3:9000}
+  # テストでは定期実行しない（PhotoCleanupServiceTest で cleanup() を直接呼ぶ）
+  photo-cleanup:
+    enabled: false
 
 # 一覧で記録ごとにクエリが増えないこと（N+1）を、実行した SQL の数で確かめるため（SaunaRecordControllerTest）
 spring.jpa.properties.hibernate.generate_statistics: true
