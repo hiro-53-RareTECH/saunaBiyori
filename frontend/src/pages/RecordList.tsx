@@ -2,7 +2,16 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { ApiError } from '../api/client'
-import { deleteRecord, listRecords, RECORD_SORT_KEYS, type RecordListItem, type RecordSortKey } from '../api/records'
+import {
+  deleteRecord,
+  listRecords,
+  RECORD_SORT_KEYS,
+  setFavorite,
+  type RecordListItem,
+  type RecordPage,
+  type RecordSortKey,
+  type SaunaRecord,
+} from '../api/records'
 import { AppLogo } from '../components/AppLogo'
 import { Button } from '../components/Button'
 import { ConfirmDialog } from '../components/ConfirmDialog'
@@ -31,7 +40,8 @@ function parsePage(value: string | null): number {
  * サウナ記録の一覧（/records?sort=&page=）。並び順とページは URL のクエリで持つ（リロードしても保たれる）。
  * カードの鉛筆で編集画面へ、ゴミ箱で確認ダイアログ → 削除して一覧を再取得する。
  * 削除でそのページが空になったら、API が最後のページを返すので1つ前のページを表示する（docs/decisions.md #53・#55）。
- * カードのハートは 2章のお気に入りまで表示だけ（#54）。
+ * カードのハートはお気に入りの登録・解除。結果を待たずに表示を切り替え、失敗したら元に戻してエラーを出す。
+ * 「お気に入り優先」の並びのときだけ、成功後に一覧を取り直す（#56）。
  */
 export default function RecordList() {
   const navigate = useNavigate()
@@ -41,6 +51,8 @@ export default function RecordList() {
   const queryClient = useQueryClient()
   /** 確認ダイアログで削除しようとしている記録 */
   const [deleting, setDeleting] = useState<RecordListItem | null>(null)
+  /** お気に入りの切り替えに失敗したか（次に成功したら消す） */
+  const [favoriteFailed, setFavoriteFailed] = useState(false)
 
   const query = useQuery({
     queryKey: ['records', 'list', sort, page],
@@ -76,6 +88,42 @@ export default function RecordList() {
     setDeleting(null)
     resetRemove()
   }, [resetRemove])
+
+  /** 表示中の一覧のキャッシュで、1件の favorite を書き換える */
+  const setListFavorite = (key: readonly unknown[], id: number, favorite: boolean) => {
+    queryClient.setQueryData<RecordPage>(key, (old) =>
+      old && { ...old, records: old.records.map((r) => (r.id === id ? { ...r, favorite } : r)) },
+    )
+  }
+  const toggleFavorite = useMutation({
+    mutationFn: ({ id, favorite }: { id: number; favorite: boolean }) => setFavorite(id, favorite),
+    // 結果を待たずに表示を切り替える。押すたびに押した後の状態を送るので、連打しても最後の状態になる
+    onMutate: async ({ id, favorite }) => {
+      const key = ['records', 'list', sort, page] as const
+      await queryClient.cancelQueries({ queryKey: key })
+      setListFavorite(key, id, favorite)
+      return { key }
+    },
+    onError: (error, { id, favorite }, context) => {
+      // 別のタブなどで削除済み（404）なら、削除と同じく一覧を取り直す（エラーは出さない）
+      if (error instanceof ApiError && error.status === 404) {
+        queryClient.removeQueries({ queryKey: ['records', id] })
+        void queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+        return
+      }
+      if (context) setListFavorite(context.key, id, !favorite)
+      setFavoriteFailed(true)
+    },
+    onSuccess: (_, { id, favorite }) => {
+      setFavoriteFailed(false)
+      queryClient.setQueryData<SaunaRecord>(['records', id], (old) => old && { ...old, favorite })
+      // 「お気に入り優先」なら並びが変わるので取り直す。それ以外は表示中の並びは変わらないので、ほかのキャッシュを古い扱いにするだけ
+      void queryClient.invalidateQueries({
+        queryKey: ['records', 'list'],
+        refetchType: sort === 'favorite' ? 'active' : 'none',
+      })
+    },
+  })
 
   const changeSort = (next: RecordSortKey) => {
     // 並びを変えたら1ページ目へ（docs/screens.md）
@@ -122,6 +170,9 @@ export default function RecordList() {
       </div>
 
       <div className="mt-4 flex flex-1 flex-col gap-4">
+        <FormAlert>
+          {favoriteFailed ? 'お気に入りを変更できませんでした。時間をおいてもう一度お試しください' : undefined}
+        </FormAlert>
         {query.isError ? (
           <FormAlert>記録を読み込めませんでした。時間をおいてもう一度お試しください</FormAlert>
         ) : !query.data ? (
@@ -138,7 +189,11 @@ export default function RecordList() {
             <ul className="flex flex-col gap-4">
               {query.data.records.map((record) => (
                 <li key={record.id}>
-                  <RecordCard record={record} onDelete={() => setDeleting(record)} />
+                  <RecordCard
+                    record={record}
+                    onToggleFavorite={() => toggleFavorite.mutate({ id: record.id, favorite: !record.favorite })}
+                    onDelete={() => setDeleting(record)}
+                  />
                 </li>
               ))}
             </ul>
@@ -168,7 +223,15 @@ export default function RecordList() {
   )
 }
 
-function RecordCard({ record, onDelete }: { record: RecordListItem; onDelete: () => void }) {
+function RecordCard({
+  record,
+  onToggleFavorite,
+  onDelete,
+}: {
+  record: RecordListItem
+  onToggleFavorite: () => void
+  onDelete: () => void
+}) {
   return (
     <article className="relative flex gap-3 rounded-card bg-surface p-4 shadow-card">
       {/* 写真は 3章。それまでは常にプレースホルダー */}
@@ -196,11 +259,12 @@ function RecordCard({ record, onDelete }: { record: RecordListItem; onDelete: ()
         )}
       </div>
 
-      {/* ハートは 2章のお気に入りで動かす。それまでは表示だけ */}
       <div className="relative z-10 flex shrink-0 flex-col items-center gap-2 text-primary-dark">
         <button
           type="button"
-          aria-label={record.favorite ? 'お気に入り登録済み' : 'お気に入り未登録'}
+          aria-label={`${record.saunaName}をお気に入り`}
+          aria-pressed={record.favorite}
+          onClick={onToggleFavorite}
           className="inline-flex size-8 items-center justify-center"
         >
           <HeartIcon filled={record.favorite} className="size-5" />

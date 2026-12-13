@@ -77,6 +77,48 @@ function deleteCalls() {
   return fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => url as string)
 }
 
+/**
+ * お気に入りのテスト用に、記録を持つ API の代わり。一覧は sort=favorite ならお気に入りが先、どの並びも次は id の大きい順。
+ * PUT / DELETE .../favorite は server.respond の結果を返す（既定は記録を書き換えて 204、なければ 404）。
+ */
+function favoriteServer(records: RecordListItem[]) {
+  const server = {
+    respond: async (id: number, favorite: boolean): Promise<Response> => {
+      const record = records.find((r) => r.id === id)
+      if (!record) return new Response(JSON.stringify({ message: '記録が見つかりません' }), { status: 404 })
+      record.favorite = favorite
+      return new Response(null, { status: 204 })
+    },
+  }
+  fetchMock.mockImplementation(async (url, init) => {
+    const { pathname, searchParams } = new URL(url as string, 'http://localhost')
+    const favorite = /^\/api\/sauna-records\/(\d+)\/favorite$/.exec(pathname)
+    if (favorite) return server.respond(Number(favorite[1]), init?.method === 'PUT')
+    const byFavorite = searchParams.get('sort') === 'favorite'
+    const sorted = [...records].sort(
+      (a, b) => (byFavorite ? Number(b.favorite) - Number(a.favorite) : 0) || b.id - a.id,
+    )
+    return json(pageOf(sorted.map((r) => ({ ...r }))))
+  })
+  return server
+}
+
+/** お気に入りの API を呼んだ順（"PUT /api/sauna-records/1/favorite" の形） */
+function favoriteCalls() {
+  return fetchMock.mock.calls
+    .filter(([url]) => (url as string).endsWith('/favorite'))
+    .map(([url, init]) => `${init?.method} ${url as string}`)
+}
+
+function listCallCount() {
+  return requestedUrls().filter((url) => url.startsWith('/api/sauna-records?')).length
+}
+
+/** 表示しているカードのサウナ名（上から順） */
+function cardNames() {
+  return screen.getAllByRole('link', { name: /^サウナ\d+$/ }).map((link) => link.textContent)
+}
+
 describe('RecordList', () => {
   beforeEach(() => {
     vi.mocked(getCurrentUser).mockResolvedValue({ userId: 'sub-1', username: 'sub-1' })
@@ -101,10 +143,10 @@ describe('RecordList', () => {
     expect(c.getByText('休憩 4.3')).toBeInTheDocument()
     expect(c.getByText('薪ストーブの香りが最高')).toHaveClass('line-clamp-2')
     expect(c.getByRole('img', { name: '写真はありません' })).toBeInTheDocument()
-    expect(c.getByRole('button', { name: 'お気に入り登録済み' })).toBeInTheDocument()
+    expect(c.getByRole('button', { name: '森のサウナ湯屋をお気に入り', pressed: true })).toBeInTheDocument()
     expect(c.getByRole('link', { name: '森のサウナ湯屋を編集' })).toBeInTheDocument()
     expect(c.getByRole('button', { name: '森のサウナ湯屋を削除' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'お気に入り未登録' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'サウナ2をお気に入り', pressed: false })).toBeInTheDocument()
     expect(requestedUrls()[0]).toBe('/api/sauna-records?sort=new&page=1')
     // 1ページだけならページ番号は出さない
     expect(screen.queryByRole('navigation', { name: 'ページ' })).not.toBeInTheDocument()
@@ -262,5 +304,82 @@ describe('RecordList', () => {
 
     expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent('削除できませんでした')
     expect(screen.getByRole('link', { name: 'サウナ1' })).toBeInTheDocument()
+  })
+
+  it('ハートを押すと応答を待たずに切り替わり、登録は PUT・解除は DELETE を呼ぶ（新しい順なら一覧は取り直さない）', async () => {
+    const server = favoriteServer([item(1), item(2, { favorite: true })])
+    const respond = server.respond
+    let release = () => {}
+    server.respond = (id, favorite) =>
+      new Promise((resolve) => {
+        release = () => resolve(respond(id, favorite))
+      })
+    renderRoute('/records')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'サウナ1をお気に入り', pressed: false }))
+    // まだ応答していないが、表示は切り替わっている
+    expect(screen.getByRole('button', { name: 'サウナ1をお気に入り', pressed: true })).toBeInTheDocument()
+    release()
+
+    await userEvent.click(screen.getByRole('button', { name: 'サウナ2をお気に入り', pressed: true }))
+    expect(screen.getByRole('button', { name: 'サウナ2をお気に入り', pressed: false })).toBeInTheDocument()
+    release()
+
+    await waitFor(() =>
+      expect(favoriteCalls()).toEqual(['PUT /api/sauna-records/1/favorite', 'DELETE /api/sauna-records/2/favorite']),
+    )
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(listCallCount()).toBe(1)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('失敗したら元に戻してエラーを表示し、次に成功したらエラーを消す', async () => {
+    const server = favoriteServer([item(1)])
+    const respond = server.respond
+    server.respond = async () => new Response('{}', { status: 500 })
+    renderRoute('/records')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'サウナ1をお気に入り', pressed: false }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('お気に入りを変更できませんでした')
+    expect(screen.getByRole('button', { name: 'サウナ1をお気に入り', pressed: false })).toBeInTheDocument()
+
+    server.respond = respond
+    await userEvent.click(screen.getByRole('button', { name: 'サウナ1をお気に入り', pressed: false }))
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'サウナ1をお気に入り', pressed: true })).toBeInTheDocument()
+  })
+
+  it('「お気に入り優先」なら、切り替えたあとに一覧を取り直す', async () => {
+    favoriteServer([item(1), item(2)])
+    renderRoute('/records?sort=favorite&page=1')
+    await screen.findByRole('link', { name: 'サウナ1' })
+    expect(cardNames()).toEqual(['サウナ2', 'サウナ1'])
+
+    await userEvent.click(screen.getByRole('button', { name: 'サウナ1をお気に入り' }))
+
+    await waitFor(() => expect(cardNames()).toEqual(['サウナ1', 'サウナ2']))
+    expect(listCallCount()).toBe(2)
+  })
+
+  it('記録が削除済み（404）なら、エラーは出さずに一覧を取り直す', async () => {
+    const records = [item(1), item(2)]
+    const server = favoriteServer(records)
+    const respond = server.respond
+    server.respond = (id, favorite) => {
+      // 別のタブで削除された
+      records.splice(
+        records.findIndex((r) => r.id === id),
+        1,
+      )
+      return respond(id, favorite)
+    }
+    renderRoute('/records')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'サウナ1をお気に入り' }))
+
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'サウナ1' })).not.toBeInTheDocument())
+    expect(screen.getByRole('link', { name: 'サウナ2' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 })

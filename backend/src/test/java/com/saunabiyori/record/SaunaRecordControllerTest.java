@@ -528,7 +528,80 @@ class SaunaRecordControllerTest {
 		assertThat(recordRepository.countByUserId(me.getId())).isEqualTo(1);
 	}
 
+	// ---- お気に入り ----
+
+	@Test
+	void addFavoriteReturns204AndIsIdempotent() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+
+		// 2回続けて登録しても同じ結果（docs/decisions.md #9）
+		for (int i = 0; i < 2; i++) {
+			mockMvc.perform(put("/api/sauna-records/{id}/favorite", id).with(as(sub)))
+					.andExpect(status().isNoContent())
+					.andExpect(content().string(""));
+			assertThat(favoriteOf(id)).isTrue();
+		}
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(sub))).andExpect(jsonPath("$.favorite").value(true));
+		list("?sort=new&page=1").andExpect(jsonPath("$.records[0].favorite").value(true));
+	}
+
+	@Test
+	void removeFavoriteReturns204AndIsIdempotent() throws Exception {
+		Map<String, Object> body = validBody();
+		body.put("favorite", true);
+		long id = createAndGetId(body, sub);
+
+		for (int i = 0; i < 2; i++) {
+			mockMvc.perform(delete("/api/sauna-records/{id}/favorite", id).with(as(sub)))
+					.andExpect(status().isNoContent())
+					.andExpect(content().string(""));
+			assertThat(favoriteOf(id)).isFalse();
+		}
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(sub))).andExpect(jsonPath("$.favorite").value(false));
+	}
+
+	@Test
+	void favoriteOnOtherUsersRecordIs404() throws Exception {
+		UUID other = UUID.randomUUID();
+		userRepository.save(new User(other, "ほかの人"));
+		long notFavorite = createAndGetId(validBody(), other);
+		Map<String, Object> body = validBody();
+		body.put("favorite", true);
+		long favorite = createAndGetId(body, other);
+
+		mockMvc.perform(put("/api/sauna-records/{id}/favorite", notFavorite).with(as(sub)))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.message").isString());
+		mockMvc.perform(delete("/api/sauna-records/{id}/favorite", favorite).with(as(sub)))
+				.andExpect(status().isNotFound())
+				.andExpect(jsonPath("$.message").isString());
+
+		// 他人の記録は変わらない
+		assertThat(favoriteOf(notFavorite)).isFalse();
+		assertThat(favoriteOf(favorite)).isTrue();
+	}
+
+	@Test
+	void favoriteOnMissingRecordIs404() throws Exception {
+		mockMvc.perform(put("/api/sauna-records/{id}/favorite", Long.MAX_VALUE).with(as(sub)))
+				.andExpect(status().isNotFound());
+		mockMvc.perform(delete("/api/sauna-records/{id}/favorite", Long.MAX_VALUE).with(as(sub)))
+				.andExpect(status().isNotFound());
+	}
+
+	@Test
+	void favoriteWithoutProfileIs403() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+		mockMvc.perform(put("/api/sauna-records/{id}/favorite", id).with(as(UUID.randomUUID())))
+				.andExpect(status().isForbidden());
+		assertThat(favoriteOf(id)).isFalse();
+	}
+
 	// ---- 補助 ----
+
+	private boolean favoriteOf(long id) {
+		return recordRepository.findById(id).orElseThrow().isFavorite();
+	}
 
 	private ResultActions update(long id, Map<String, Object> body, UUID user) throws Exception {
 		return mockMvc.perform(put("/api/sauna-records/{id}", id).with(as(user))

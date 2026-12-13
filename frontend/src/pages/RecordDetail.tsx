@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client'
-import { deleteRecord, getRecord } from '../api/records'
+import { deleteRecord, getRecord, setFavorite, type SaunaRecord } from '../api/records'
 import { BackButton } from '../components/BackButton'
 import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormAlert } from '../components/FormAlert'
@@ -14,7 +14,7 @@ import { formatVisitDay } from '../lib/date'
 
 /**
  * サウナ記録の閲覧（/records/{id}）。
- * 写真は 3章、お気に入りの切り替えは 2章のお気に入りで有効にする。それまでハートは保存されている状態を表示するだけ。
+ * 写真は 3章。右上のハートはお気に入りの登録・解除で、結果を待たずに表示を切り替え、失敗したら元に戻してエラーを出す（docs/decisions.md #56）。
  * 削除は確認ダイアログの OK で行い、一覧へ履歴を置き換えて移動する（戻るで削除済みの記録を開かない）。
  */
 export default function RecordDetail() {
@@ -23,11 +23,39 @@ export default function RecordDetail() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const [confirming, setConfirming] = useState(false)
+  /** お気に入りの切り替えに失敗したか（次に成功したら消す） */
+  const [favoriteFailed, setFavoriteFailed] = useState(false)
 
   const query = useQuery({
     queryKey: ['records', id],
     queryFn: () => getRecord(id!),
     enabled: id !== null,
+  })
+
+  const setDetailFavorite = (favorite: boolean) => {
+    queryClient.setQueryData<SaunaRecord>(['records', id], (old) => old && { ...old, favorite })
+  }
+  const toggleFavorite = useMutation({
+    mutationFn: (favorite: boolean) => setFavorite(id!, favorite),
+    // 結果を待たずに表示を切り替える。押すたびに押した後の状態を送るので、連打しても最後の状態になる
+    onMutate: async (favorite) => {
+      await queryClient.cancelQueries({ queryKey: ['records', id], exact: true })
+      setDetailFavorite(favorite)
+    },
+    onError: (error, favorite) => {
+      // 別のタブなどで削除済み（404）なら取り直す → 404 で「記録が見つかりません」（エラーは出さない）
+      if (error instanceof ApiError && error.status === 404) {
+        void queryClient.invalidateQueries({ queryKey: ['records', id], exact: true })
+        return
+      }
+      setDetailFavorite(!favorite)
+      setFavoriteFailed(true)
+    },
+    onSuccess: () => {
+      setFavoriteFailed(false)
+      // 一覧に戻ったときに取り直すよう、古い扱いにしておく
+      void queryClient.invalidateQueries({ queryKey: ['records', 'list'], refetchType: 'none' })
+    },
   })
 
   const leaveDeleted = () => {
@@ -85,16 +113,21 @@ export default function RecordDetail() {
         <div className="absolute top-6 left-6">
           <BackButton to="/records" />
         </div>
-        <span
-          role="img"
-          aria-label={record.favorite ? 'お気に入り登録済み' : 'お気に入り未登録'}
+        <button
+          type="button"
+          aria-label="お気に入り"
+          aria-pressed={record.favorite}
+          onClick={() => toggleFavorite.mutate(!record.favorite)}
           className="absolute top-6 right-6 inline-flex size-10 items-center justify-center rounded-full bg-surface text-primary shadow-card"
         >
           <HeartIcon filled={record.favorite} className="size-5" />
-        </span>
+        </button>
       </div>
 
       <div className="relative -mx-6 -mt-6 flex flex-col gap-6 rounded-t-card bg-cream px-6 pt-6">
+        <FormAlert>
+          {favoriteFailed ? 'お気に入りを変更できませんでした。時間をおいてもう一度お試しください' : undefined}
+        </FormAlert>
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="text-xl break-words">{record.saunaName}</h1>

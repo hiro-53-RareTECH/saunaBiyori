@@ -66,6 +66,13 @@ public class SaunaRecordService {
 		recordRepository.delete(findOwn(id, user));
 	}
 
+	/** お気に入りの登録・解除。何度呼んでも同じ結果になる（docs/decisions.md #9）。他人の記録・存在しない記録は 404。 */
+	@Transactional
+	public void setFavorite(Jwt jwt, Long id, boolean favorite) {
+		User user = currentUserResolver.require(jwt);
+		findOwn(id, user).setFavorite(favorite);
+	}
+
 	/**
 	 * 一覧。page は1始まり。最後のページより大きいときは最後のページを返す（docs/decisions.md #53）。
 	 * 0件のときは page=1・totalPages=0 の空のページ。
