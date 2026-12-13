@@ -28,11 +28,11 @@
 | 処理 | メソッド・URL | リクエスト | レスポンス | 備考 |
 |---|---|---|---|---|
 | 作成 | POST /api/profile | {username} | 201 {id, username, profileImageUrl, totalCount}<br>400<br>409 作成済み | トークンの sub を cognito_sub に保存。username は Cognito の preferred_username。前後の空白（全角を含む）を取り除いてから1〜50文字かを確認し、取り除いた値を保存する |
-| 取得 | GET /api/profile | | 200 {id, username, profileImageUrl, totalCount}<br>404 未作成 | email は返さない（画面は fetchUserAttributes で取得）。profileImageUrl は画像機能（4章）までは常に null。totalCount は sauna_records の件数 |
+| 取得 | GET /api/profile | | 200 {id, username, profileImageUrl, totalCount}<br>404 未作成 | email は返さない（画面は fetchUserAttributes で取得）。profileImageUrl は表示用の署名付きURL（1時間）で、画像がなければ null。totalCount は sauna_records の件数 |
 | 編集 | PUT /api/profile | {username} | 200 {id, username, profileImageUrl}<br>400 | username は作成と同じルール（前後の空白を取り除いてから1〜50文字）。totalCount は返さない |
-| 画像アップロードURL発行 | POST /api/profile/image/upload-url | {contentType, size} | 200 {key, uploadUrl} | image/jpeg・image/png、5MBまで。uploadUrl は5分有効 |
-| 画像設定 | PUT /api/profile/image | {key} | 200 {profileImageUrl}<br>400 | key が `users/{自分のid}/profile/` で始まるか、S3に存在するか、サイズを確認。古い画像は削除 |
-| 画像削除 | DELETE /api/profile/image | | 204 | profile_image_key を NULL にし、S3からも削除 |
+| 画像アップロードURL発行 | POST /api/profile/image/upload-url | {contentType, size} | 200 {key, uploadUrl}<br>400 | image/jpeg・image/png、5MBまで。key はサーバーが決める（`users/{自分のid}/profile/{UUID}.{jpg\|png}`）。DB には保存しない。uploadUrl は5分有効。ブラウザから S3 へ直接 PUT |
+| 画像設定 | PUT /api/profile/image | {key} | 200 {profileImageUrl}<br>400 | key が `users/{自分のid}/profile/{UUID}.{jpg\|png}` の形か（違えば `errors.key`）、S3 に存在するか、S3 上の実物のサイズ（5MB以下）と Content-Type（キーの拡張子と一致）を確認（違えば `errors.file`。サイズ・形式違いは S3 から削除）。設定中と同じ key なら何もしない。古い画像は DB のコミット後に S3 から削除し、失敗してもエラーにせず ERROR ログにキーを出す。設定されなかった画像は S3 に残る（docs/decisions.md #62） |
+| 画像削除 | DELETE /api/profile/image | | 204 | profile_image_key を NULL にし、S3 からはコミット後に削除（失敗は ERROR ログだけ）。画像がなくても 204 |
 
 ## サウナ記録
 

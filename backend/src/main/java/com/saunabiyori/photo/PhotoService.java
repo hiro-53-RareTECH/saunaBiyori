@@ -4,9 +4,9 @@ import com.saunabiyori.auth.CurrentUserResolver;
 import com.saunabiyori.common.BadRequestException;
 import com.saunabiyori.common.NotFoundException;
 import com.saunabiyori.profile.User;
+import com.saunabiyori.storage.ImageUploads;
 import com.saunabiyori.storage.StorageService;
 import com.saunabiyori.storage.StorageService.ObjectInfo;
-import java.time.Duration;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
@@ -26,15 +26,6 @@ public class PhotoService {
 	/** 10MB（sauna_photos.file_size の CHECK と同じ） */
 	static final long MAX_FILE_SIZE = 10_485_760;
 
-	/** 署名付きURL（アップロード用）の有効期間 */
-	static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(5);
-
-	/** 署名付きURL（表示用）の有効期間（docs/api.md） */
-	static final Duration VIEW_URL_TTL = Duration.ofHours(1);
-
-	/** 受け付ける形式と、S3 のキーの拡張子 */
-	private static final Map<String, String> EXTENSIONS = Map.of("image/jpeg", "jpg", "image/png", "png");
-
 	private final SaunaPhotoRepository photoRepository;
 	private final CurrentUserResolver currentUserResolver;
 	private final StorageService storageService;
@@ -50,14 +41,14 @@ public class PhotoService {
 	@Transactional
 	public UploadUrlResponse createUploadUrl(Jwt jwt, UploadUrlRequest request) {
 		User user = currentUserResolver.require(jwt);
-		String extension = EXTENSIONS.get(request.contentType());
+		String extension = ImageUploads.extensionOf(request.contentType());
 		if (extension == null) {
 			throw new BadRequestException("contentType", "JPEG または PNG の画像を選んでください");
 		}
 		String key = "users/" + user.getId() + "/photos/" + UUID.randomUUID() + "." + extension;
 		SaunaPhoto photo = photoRepository.save(
 				new SaunaPhoto(user.getId(), key, request.contentType(), Math.toIntExact(request.size())));
-		String uploadUrl = storageService.presignPut(key, request.contentType(), UPLOAD_URL_TTL);
+		String uploadUrl = storageService.presignPut(key, request.contentType(), ImageUploads.UPLOAD_URL_TTL);
 		return new UploadUrlResponse(photo.getId(), uploadUrl);
 	}
 
@@ -147,7 +138,7 @@ public class PhotoService {
 	@Transactional(readOnly = true)
 	public List<PhotoUrl> photosOf(Long recordId) {
 		return photoRepository.findBySaunaRecordIdOrderBySortOrderAsc(recordId).stream()
-				.map(photo -> new PhotoUrl(photo.getId(), storageService.presignGet(photo.getS3Key(), VIEW_URL_TTL)))
+				.map(photo -> new PhotoUrl(photo.getId(), storageService.presignGet(photo.getS3Key(), ImageUploads.VIEW_URL_TTL)))
 				.toList();
 	}
 
@@ -162,6 +153,6 @@ public class PhotoService {
 		}
 		return photoRepository.findBySaunaRecordIdInAndSortOrder(recordIds, (short) 0).stream()
 				.collect(Collectors.toMap(SaunaPhoto::getSaunaRecordId,
-						photo -> storageService.presignGet(photo.getS3Key(), VIEW_URL_TTL)));
+						photo -> storageService.presignGet(photo.getS3Key(), ImageUploads.VIEW_URL_TTL)));
 	}
 }
