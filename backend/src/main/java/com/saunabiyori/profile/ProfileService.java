@@ -3,6 +3,7 @@ package com.saunabiyori.profile;
 import com.saunabiyori.auth.CurrentUserResolver;
 import com.saunabiyori.common.ConflictException;
 import com.saunabiyori.common.NotFoundException;
+import com.saunabiyori.record.SaunaRecordRepository;
 import java.util.UUID;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -13,10 +14,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class ProfileService {
 
 	private final UserRepository userRepository;
+	private final SaunaRecordRepository recordRepository;
 	private final CurrentUserResolver currentUserResolver;
 
-	public ProfileService(UserRepository userRepository, CurrentUserResolver currentUserResolver) {
+	public ProfileService(UserRepository userRepository, SaunaRecordRepository recordRepository,
+			CurrentUserResolver currentUserResolver) {
 		this.userRepository = userRepository;
+		this.recordRepository = recordRepository;
 		this.currentUserResolver = currentUserResolver;
 	}
 
@@ -39,7 +43,7 @@ public class ProfileService {
 	public ProfileResponse get(Jwt jwt) {
 		User user = currentUserResolver.find(jwt)
 				.orElseThrow(() -> new NotFoundException("プロフィールが作成されていません"));
-		return toResponse(user, userRepository.countSaunaRecords(user.getId()));
+		return toResponse(user, recordRepository.countByUserId(user.getId()));
 	}
 
 	private static ProfileResponse toResponse(User user, long totalCount) {

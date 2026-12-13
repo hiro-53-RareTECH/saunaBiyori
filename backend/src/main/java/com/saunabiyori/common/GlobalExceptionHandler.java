@@ -12,6 +12,7 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /** Controller から投げられた例外を docs/api.md のエラーの形にそろえる。 */
@@ -22,7 +23,7 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(ApiException.class)
 	ResponseEntity<ErrorResponse> handleApi(ApiException e) {
-		return ResponseEntity.status(e.getStatus()).body(ErrorResponse.of(e.getMessage()));
+		return ResponseEntity.status(e.getStatus()).body(new ErrorResponse(e.getMessage(), e.getErrors()));
 	}
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)
@@ -36,6 +37,12 @@ public class GlobalExceptionHandler {
 
 	@ExceptionHandler(HttpMessageNotReadableException.class)
 	ResponseEntity<ErrorResponse> handleNotReadable(HttpMessageNotReadableException e) {
+		return ResponseEntity.badRequest().body(ErrorResponse.of("リクエストの形式が正しくありません"));
+	}
+
+	/** URL のパラメーターの型が違う（/api/sauna-records/abc など） */
+	@ExceptionHandler(MethodArgumentTypeMismatchException.class)
+	ResponseEntity<ErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
 		return ResponseEntity.badRequest().body(ErrorResponse.of("リクエストの形式が正しくありません"));
 	}
 

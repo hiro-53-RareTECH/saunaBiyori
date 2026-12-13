@@ -24,7 +24,7 @@
 - [x] PasswordReset / NewPassword / PasswordChanged
 
 ## 2. サウナ記録（写真なし）
-- [ ] 作成（POST）と閲覧（GET /{id}）
+- [x] 作成（POST）と閲覧（GET /{id}）（写真なし。編集・削除・お気に入りのボタンは無効のまま表示。decisions #50〜#52）
 - [ ] 一覧（並び替え・ページ送り）
 - [ ] 編集（PUT）と削除（DELETE）
 - [ ] お気に入り（PUT / DELETE）

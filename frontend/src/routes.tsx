@@ -6,6 +6,8 @@ import NewPassword from './pages/NewPassword'
 import NotFound from './pages/NotFound'
 import PasswordChanged from './pages/PasswordChanged'
 import PasswordReset from './pages/PasswordReset'
+import RecordDetail from './pages/RecordDetail'
+import RecordForm from './pages/RecordForm'
 import RecordListPlaceholder from './pages/RecordListPlaceholder'
 import SignUp from './pages/SignUp'
 import SignUpConfirm from './pages/SignUpConfirm'
@@ -33,7 +35,11 @@ export const routes: RouteObject[] = [
   {
     // 未ログインなら /login へ
     element: <RequireAuth />,
-    children: [{ path: '/records', element: <RecordListPlaceholder /> }],
+    children: [
+      { path: '/records', element: <RecordListPlaceholder /> },
+      { path: '/records/new', element: <RecordForm /> },
+      { path: '/records/:id', element: <RecordDetail /> },
+    ],
   },
   { path: '*', element: <NotFound /> },
 ]
