@@ -1,0 +1,47 @@
+# Git戦略
+
+本アプリは小規模かつ個人での開発となるため、Git戦略は、シンプルなブランチ管理ができ、継続的な開発・デプロイに向いている「**GitHub Flow**」とする。
+
+| ブランチ | 役割 |
+| --- | --- |
+| main | 常にリリースできる状態 |
+| feature | 新機能の開発 |
+
+1. mainからfeatureブランチを作成
+2. featureブランチで機能を開発
+3. GitHubにpush
+4. Pull Requestを作成
+5. コードレビュー・テスト
+6. mainにマージ
+7. 必要に応じて本番環境にデプロイ
+
+**developやreleaseなどの中間ブランチを基本的に作らない**
+
+## 運用ルール
+
+### ブランチ
+- 名前は `feature/<内容>`（英小文字とハイフン）。例: `feature/auth-signup`、`feature/record-list`、`feature/fix-photo-upload`
+- 作る直前に main を最新にする（`git switch main && git pull`）
+- 1つのブランチ = docs/roadmap.md のチェック項目1つ程度。長く育てない（目安: 数日以内にマージ）
+- main に直接コミット・push しない
+
+### コミット
+- 日本語で、1行目に要約（例: `サウナ記録一覧APIを追加`）。必要なら2行目を空けて理由を書く
+- 動く単位で小さくコミットする。テストが通らない状態をpushしない
+- `.env` や秘密情報をコミットしない（.gitignore 済み）
+
+### Pull Request
+- タイトルはブランチの内容を日本語で。本文は `.github/pull_request_template.md` に沿って書く
+- CI（GitHub Actions）で、frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルドが通ること
+- レビューでは、README の手順（`docker compose up --build`）でローカル起動して動作を確認する
+- マージは **Squash and merge**（main の履歴を1機能1コミットにする）。マージ後はブランチを削除する
+
+### main の保護（GitHub の設定。設定は自分で行う）
+- main への直接 push を禁止し、Pull Request を必須にする
+- CI が通っていないとマージできないようにする
+- force push と削除を禁止する
+
+### デプロイ
+- main へのマージで、CI がテストを実行し、Docker イメージ（prod ステージ）を作成して ECR に push し、dev 環境にデプロイする（タグはコミットの SHA）
+- 本番環境へのデプロイは、必要なときに GitHub Actions のデプロイ用ワークフローを手動で実行する（GitHub Environments の承認を挟む）
+- 問題があれば、1つ前のイメージのタグでデプロイし直して戻す

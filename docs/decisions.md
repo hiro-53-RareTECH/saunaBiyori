@@ -31,3 +31,23 @@
 | 25 | prod-like プロファイルでは、ALB の代わりにリバースプロキシ（nginx、`alb` サービス）を置く | 本番の nginx は `/api/` を扱わない（ALB が振り分ける）ため、そのままでは画面から API に届かない。本番用の nginx.conf を変えずに、ALB のリスナールール（`/api/*` → Spring、それ以外 → nginx）を再現する |
 | 26 | スタイルは Tailwind CSS（v4）。デザインの色・フォント・角丸・影は `src/index.css` の `@theme` にトークンとしてまとめる | トークンを1か所で管理でき、部品のクラスからデザインの意図が読める。CSS ファイルの命名や詳細度に悩まずに済む |
 | 27 | TypeScript は 7 ではなく 6.0 系に固定 | typescript-eslint（8.75）が TypeScript 6.1 未満にしか対応していないため。対応したら上げる |
+| 28 | `.env` がなくても `docker compose up --build` で起動できるようにする（compose.yaml の値に `${VAR:-既定値}`） | README の手順だけで画面と API を確認できるように。Cognito の ID は 1章（認証）から必要 |
+| 29 | frontend・backend の dev コンテナは UID 1000 の一般ユーザーで動かす | root で動かすと、マウントしたディレクトリに作られるファイル（package-lock.json など）が root の持ち物になり、ホストで編集・削除できなくなる |
+| 30 | Stop フックは、backend の起動中（healthy になる前）なら Gradle の確認をスキップする | 起動中の bootRun と Gradle のキャッシュのロックを取り合い、bootRun が失敗したため |
+| 31 | Git は GitHub Flow（main と `feature/<内容>` だけ。詳細は docs/git-strategy.md） | 小規模な個人開発なので、ブランチ管理をシンプルにする。継続的に開発・デプロイしやすい |
+| 32 | PR のマージは Squash and merge。マージ後にブランチを削除 | main の履歴を1機能1コミットにして、追いやすく・戻しやすくする |
+| 33 | main へのマージで、イメージを作成して ECR に push し、dev 環境に自動でデプロイする。本番デプロイは GitHub Actions のデプロイ用ワークフローを手動で実行（GitHub Environments の承認あり） | dev ではマージした変更をすぐ確かめ、本番は意図しないタイミングで変わらないようにする。1つ前のイメージのタグで実行し直せば戻せる |
+| 34 | GitHub のリポジトリは公開（public） | 無料プランでは非公開リポジトリに main の保護ルールを設定できない（API が 403）。レビュー者もそのまま見られる。秘密情報はコミットしない決まりなので、公開しても問題ない状態を保つ |
+
+## docs と実装の食い違い（どちらに合わせたか）
+
+| 時期 | 食い違い | 合わせた方 | 対応 |
+|---|---|---|---|
+| 0章 | docs は MinIO（minio・minio-init・管理画面 9001）だが、MinIO のイメージを取得できない | 実装（SeaweedFS） | dev-environment・README・backend/CLAUDE.md・architecture・roadmap を更新（#24） |
+| 0章 | docs は「prod-like の nginx は 8081」だが、本番の nginx は /api を扱わないので画面から API に届かない | 実装（alb を追加） | 8081 は alb。本番の nginx.conf は docs のまま（#25） |
+| 0章 | README は `.env` に Cognito の ID を記入する前提だった | 実装（.env なしでも起動） | README に「なくても起動できるが、ログインには必要」と追記（#28） |
+| 0章 | README の `cd sauna-app` | 実際のディレクトリ名 | `cd saunaBiyori` に修正 |
+| 0章 | roadmap は ESLint だが、Vite のテンプレートは oxlint | docs（ESLint） | oxlint を外して ESLint を入れた |
+| 0章 | docs/architecture.md の nginx のキャッシュ設定は未実装 | docs のまま | 0章は try_files と /healthz だけ。キャッシュは roadmap 5章 |
+| 0章 | docs/api.md のエラーの形 `{message, errors}` は未実装 | docs のまま | roadmap 1章に項目を追加 |
+| 0章 | docs/er.md と V1__init.sql | 一致（食い違いなし） | psql の `\d` で確認 |

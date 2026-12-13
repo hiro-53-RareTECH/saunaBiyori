@@ -10,11 +10,15 @@
 - [x] backend: Spring Boot のひな形、Flyway の V1__init.sql（docs/er.md の全テーブル）、ヘルスチェック
 - [x] frontend: Vite + React + TypeScript、ESLint、Vitest、React Router、TanStack Query、Viteのproxy
 - [x] 共通のデザイン（色・フォント・ボタン・入力欄）を docs/screens/*.png から作る（Tailwind の `@theme`。確認用の仮画面は 1章で Start に置き換える）
+- [x] GitHub のリポジトリ作成と公開（public。main の保護ルールを使うため。docs/decisions.md #34）
+- [ ] main の保護ルール（直接 push の禁止、PR 必須、CI が通らないとマージ不可、force push・削除の禁止。docs/git-strategy.md）
+- [ ] PR ごとの CI（GitHub Actions: frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルド）
 
 ## 1. 認証
 - [ ] infra: dev 用の Cognito ユーザープールだけ先に作る
 - [ ] frontend: Amplify の設定、Start / Login / SignUp / SignUpConfirm、RequireAuth
 - [ ] backend: JWT 検証（SecurityConfig、JwtDecoder）、CurrentUserResolver
+- [ ] backend: 共通のエラーレスポンス（`common/` の `@RestControllerAdvice`。docs/api.md の `{message, errors}` の形。0章の時点では Spring の既定の形）
 - [ ] POST・GET /api/profile と ensureProfile()
 - [ ] PasswordReset / NewPassword / PasswordChanged
 
@@ -37,10 +41,11 @@
 
 ## 5. AWSへのデプロイ
 - [ ] frontend: nginx.conf（try_files、/healthz）と prod ステージの確認
+- [ ] frontend: nginx のキャッシュ設定（`index.html` は no-cache、`/assets/` は長期キャッシュ）
 - [ ] backend: /actuator/health、ALB 配下の設定、DB認証情報のローテーション対応
 - [ ] docker compose の prod-like プロファイルで nginx + Spring を確認
 - [ ] infra: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）
 - [ ] infra: DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
 - [ ] infra: AppStack（ECR、ECS 2サービス、ALB のルールと JWT 検証、ACM、WAF、Route 53）
-- [ ] GitHub Actions（OIDC）でイメージを ECR に push し、ECS を更新
+- [ ] GitHub Actions（OIDC）: main へのマージでイメージを作成して ECR に push し、dev の ECS を更新。本番デプロイは手動実行のワークフロー（GitHub Environments の承認あり）
 - [ ] ECS Exec で接続できるか確認、予算アラート
