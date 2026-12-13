@@ -74,4 +74,12 @@ describe('Login', () => {
     expect(screen.getByLabelText('パスワード')).toHaveAccessibleDescription('パスワードを入力してください')
     await waitFor(() => expect(signIn).not.toHaveBeenCalled())
   })
+
+  it('「パスワードをお忘れですか？」で /password-reset へ移動する', async () => {
+    const { router } = renderRoute('/login')
+    await userEvent.click(await screen.findByRole('link', { name: 'パスワードをお忘れですか？' }))
+
+    expect(await screen.findByRole('heading', { name: 'パスワードをお忘れの方' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/password-reset')
+  })
 })

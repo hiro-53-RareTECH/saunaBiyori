@@ -56,7 +56,7 @@ export default function SignUpConfirm() {
     <PageLayout header={<ScreenHeader backTo="/signup" title="メールアドレスの確認" />}>
       <h1 className="text-xl">あと少しで登録完了です</h1>
       <p className="mt-2 text-xs leading-relaxed text-muted">
-        {email} に確認コードを送信しました。メールに記載された6桁のコードを入力してください。
+        {email} に確認コードを送信しました。メールに記載された6桁のコードを入力してください。メールが見当たらない場合は、迷惑メールフォルダもご確認ください。
       </p>
 
       <form onSubmit={handleSubmit} noValidate className="mt-6 flex flex-col gap-3">

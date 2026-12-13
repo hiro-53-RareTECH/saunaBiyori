@@ -21,7 +21,7 @@
 - [x] backend: 共通のエラーレスポンス（`common/` の `@RestControllerAdvice`。docs/api.md の `{message, errors}` の形。0章の時点では Spring の既定の形）
 - [x] POST・GET /api/profile（backend）
 - [x] frontend: ensureProfile()（GET /api/profile が 404 なら POST）
-- [ ] PasswordReset / NewPassword / PasswordChanged
+- [x] PasswordReset / NewPassword / PasswordChanged
 
 ## 2. サウナ記録（写真なし）
 - [ ] 作成（POST）と閲覧（GET /{id}）
