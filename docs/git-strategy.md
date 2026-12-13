@@ -32,7 +32,7 @@
 
 ### Pull Request
 - タイトルはブランチの内容を日本語で。本文は `.github/pull_request_template.md` に沿って書く
-- CI（GitHub Actions）で、frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルドが通ること
+- CI（GitHub Actions、`.github/workflows/ci.yml`）で、frontend の lint・型チェック・テスト、backend のテスト、infra の型チェック・テスト、Docker イメージ（prod ステージ）のビルドが通ること。CI はローカルと同じイメージ（Node・Temurin・PostgreSQL）の中で実行する
 - レビューでは、README の手順（`docker compose up --build`）でローカル起動して動作を確認する
 - マージは **Squash and merge**（main の履歴を1機能1コミットにする）。マージ後はブランチを削除する
 
