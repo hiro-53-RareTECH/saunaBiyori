@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client'
 import { deleteRecord, getRecord, setFavorite, type SaunaRecord } from '../api/records'
@@ -8,13 +8,16 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormAlert } from '../components/FormAlert'
 import { DropIcon, HeartIcon, LeafIcon, PencilIcon, StarIcon, ThermometerIcon, TrashIcon } from '../components/icons'
 import { PageLayout } from '../components/PageLayout'
+import { PhotoImage } from '../components/PhotoImage'
 import { PhotoPlaceholder } from '../components/PhotoPlaceholder'
 import { RecordNotFound } from '../components/RecordNotFound'
+import { useRefetchOnPhotoError } from '../components/useRefetchOnPhotoError'
 import { formatVisitDay } from '../lib/date'
 
 /**
  * サウナ記録の閲覧（/records/{id}）。
- * 写真は 3章。右上のハートはお気に入りの登録・解除で、結果を待たずに表示を切り替え、失敗したら元に戻してエラーを出す（docs/decisions.md #56）。
+ * 写真は横スクロールで切り替え、下の点で何枚目かを表す（写真がなければプレースホルダー）。署名付きURLが期限切れなら取り直す。
+ * 右上のハートはお気に入りの登録・解除で、結果を待たずに表示を切り替え、失敗したら元に戻してエラーを出す（docs/decisions.md #56）。
  * 削除は確認ダイアログの OK で行い、一覧へ履歴を置き換えて移動する（戻るで削除済みの記録を開かない）。
  */
 export default function RecordDetail() {
@@ -31,6 +34,7 @@ export default function RecordDetail() {
     queryFn: () => getRecord(id!),
     enabled: id !== null,
   })
+  const handlePhotoError = useRefetchOnPhotoError(query)
 
   const setDetailFavorite = (favorite: boolean) => {
     queryClient.setQueryData<SaunaRecord>(['records', id], (old) => old && { ...old, favorite })
@@ -107,9 +111,9 @@ export default function RecordDetail() {
 
   return (
     <PageLayout>
-      {/* 写真の枠（写真は 3章。それまでは常にプレースホルダー） */}
+      {/* 写真の枠。下のシートが重なる分、点はその上に出す */}
       <div className="relative -mx-6 -mt-6">
-        <PhotoPlaceholder className="h-72 w-full" />
+        <PhotoCarousel photos={record.photos} onPhotoError={handlePhotoError} />
         <div className="absolute top-6 left-6">
           <BackButton to="/records" />
         </div>
@@ -193,5 +197,62 @@ function Score({ label, icon, value }: { label: string; icon: ReactNode; value: 
       <dt className="text-[11px] text-muted">{label}</dt>
       <dd className="font-heading text-base font-bold">{value.toFixed(1)}</dd>
     </div>
+  )
+}
+
+/**
+ * 写真の横スクロール（scroll-snap）。下の点で何枚目かを表し、点を押してもその写真へ移る（2枚以上のとき）。
+ * 写真がなければプレースホルダー。
+ */
+function PhotoCarousel({ photos, onPhotoError }: { photos: SaunaRecord['photos']; onPhotoError: () => void }) {
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const [current, setCurrent] = useState(0)
+
+  if (photos.length === 0) return <PhotoPlaceholder className="h-72 w-full" />
+
+  const show = (index: number) => {
+    const el = scrollerRef.current
+    // jsdom には scrollTo がない
+    el?.scrollTo?.({ left: index * el.clientWidth, behavior: 'smooth' })
+    setCurrent(index)
+  }
+
+  return (
+    <section aria-roledescription="カルーセル" aria-label="写真" className="relative h-72">
+      <div
+        ref={scrollerRef}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          if (el.clientWidth > 0) setCurrent(Math.round(el.scrollLeft / el.clientWidth))
+        }}
+        className="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {photos.map((photo, index) => (
+          <PhotoImage
+            key={photo.id}
+            src={photo.url}
+            alt={`写真 ${index + 1}/${photos.length}`}
+            className="h-full w-full shrink-0 snap-center"
+            onError={onPhotoError}
+          />
+        ))}
+      </div>
+      {photos.length > 1 && (
+        <div className="absolute inset-x-0 bottom-8 flex justify-center gap-1">
+          {photos.map((photo, index) => (
+            <button
+              key={photo.id}
+              type="button"
+              aria-label={`写真${index + 1}を表示`}
+              aria-current={index === current ? 'true' : undefined}
+              onClick={() => show(index)}
+              className="p-1"
+            >
+              <span className={`block size-2 rounded-full shadow-sm ${index === current ? 'bg-white' : 'bg-white/50'}`} />
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }

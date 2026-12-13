@@ -18,7 +18,9 @@ import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormAlert } from '../components/FormAlert'
 import { HeartIcon, PencilIcon, PersonIcon, PlusIcon, StarIcon, TrashIcon } from '../components/icons'
 import { PageLayout } from '../components/PageLayout'
+import { PhotoImage } from '../components/PhotoImage'
 import { PhotoPlaceholder } from '../components/PhotoPlaceholder'
+import { useRefetchOnPhotoError } from '../components/useRefetchOnPhotoError'
 import { formatVisitDay } from '../lib/date'
 
 const SORT_LABELS: Record<RecordSortKey, string> = {
@@ -60,6 +62,8 @@ export default function RecordList() {
     // ページ・並びを変えている間も前の一覧を表示しておく
     placeholderData: keepPreviousData,
   })
+  // サムネイルの署名付きURLが期限切れなら一覧を取り直す
+  const handlePhotoError = useRefetchOnPhotoError(query)
 
   // 範囲外のページ（最後のページが返る）や不正なクエリのときは、URL を実際に表示している状態に直す
   const shownPage = query.isPlaceholderData ? undefined : query.data?.page
@@ -193,6 +197,7 @@ export default function RecordList() {
                     record={record}
                     onToggleFavorite={() => toggleFavorite.mutate({ id: record.id, favorite: !record.favorite })}
                     onDelete={() => setDeleting(record)}
+                    onPhotoError={handlePhotoError}
                   />
                 </li>
               ))}
@@ -227,15 +232,27 @@ function RecordCard({
   record,
   onToggleFavorite,
   onDelete,
+  onPhotoError,
 }: {
   record: RecordListItem
   onToggleFavorite: () => void
   onDelete: () => void
+  onPhotoError: () => void
 }) {
+  const thumbnailClass = 'size-24 shrink-0 rounded-field [&>svg]:w-10'
   return (
     <article className="relative flex gap-3 rounded-card bg-surface p-4 shadow-card">
-      {/* 写真は 3章。それまでは常にプレースホルダー */}
-      <PhotoPlaceholder className="size-24 shrink-0 rounded-field [&>svg]:w-10" />
+      {/* サムネイル（sort_order 0 の写真）。写真がなければプレースホルダー */}
+      {record.thumbnailUrl ? (
+        <PhotoImage
+          src={record.thumbnailUrl}
+          alt={`${record.saunaName}の写真`}
+          className={thumbnailClass}
+          onError={onPhotoError}
+        />
+      ) : (
+        <PhotoPlaceholder className={thumbnailClass} />
+      )}
 
       <div className="min-w-0 flex-1">
         <h2 className="text-base break-words">

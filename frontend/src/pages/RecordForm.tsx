@@ -82,7 +82,15 @@ function EditRecordForm({ idParam }: { idParam: string }) {
 
   if (id !== null && query.data) {
     // 読み込んだ内容をフォームの初期値にする（記録が変わったら作り直す）
-    return <RecordFormBody key={id} recordId={id} initial={inputOf(query.data)} initialPhotos={query.data.photos} />
+    return (
+      <RecordFormBody
+        key={id}
+        recordId={id}
+        initial={inputOf(query.data)}
+        initialPhotos={query.data.photos}
+        photosFetchedAt={query.dataUpdatedAt}
+      />
+    )
   }
 
   const header = <FormHeader title="サウナ記録を編集" onClose={close} />
@@ -140,17 +148,23 @@ type BodyProps = {
   initial: SaunaRecordInput
   /** 保存済みの写真（編集時）。url は署名付き */
   initialPhotos: SaunaRecord['photos']
+  /** initialPhotos を取得した時刻（ミリ秒。署名付きURLの期限切れの判定に使う） */
+  photosFetchedAt?: number
 }
 
 /** フォーム本体。recordId があれば編集（PUT）、なければ作成（POST） */
-function RecordFormBody({ recordId, initial, initialPhotos }: BodyProps) {
+function RecordFormBody({ recordId, initial, initialPhotos, photosFetchedAt }: BodyProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const isEdit = recordId !== undefined
   const [input, setInput] = useState<SaunaRecordInput>(initial)
   const [errors, setErrors] = useState<Errors>({})
   const close = useClose(isEdit ? `/records/${recordId}` : '/records')
-  const photos = usePhotoUploads(initialPhotos)
+  // 編集中に保存済みの写真の署名付きURLが期限切れになったら、記録を読み直して URL だけ差し替える
+  const photos = usePhotoUploads(
+    initialPhotos,
+    isEdit ? { fetchedAt: photosFetchedAt ?? 0, load: async () => (await getRecord(recordId)).photos } : undefined,
+  )
 
   const save = useMutation({
     mutationFn: (body: SaunaRecordInput) => (isEdit ? updateRecord(recordId, body) : createRecord(body)),

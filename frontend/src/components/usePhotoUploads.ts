@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { MAX_PHOTO_SIZE, PHOTO_TYPES, uploadPhoto } from '../api/photos'
+import { isPhotoUrlMaybeExpired } from '../lib/photoUrl'
 
 export const MAX_PHOTOS = 5
 
@@ -22,16 +23,28 @@ function checkFile(file: File): string | undefined {
   return undefined
 }
 
+type SavedPhoto = { id: number; url: string }
+
 /**
  * 写真欄の状態。選んだファイルはすぐにアップロードし（docs/api.md の手順）、並び順（先頭がサムネイル）を持つ。
  * 画面上の削除では API を呼ばない（使われなかった写真はサーバーの定期処理で消える。docs/decisions.md #58）。
+ *
+ * @param initial 保存済みの写真（編集時）。url は署名付き
+ * @param reload 編集時: initial を取得した時刻（ミリ秒）と、保存済みの写真の署名付きURLを取り直す関数。
+ *   保存済みの写真が読めず、期限切れの可能性があるときに呼ぶ
  */
-export function usePhotoUploads(initial: { id: number; url: string }[]) {
+export function usePhotoUploads(
+  initial: SavedPhoto[],
+  reload?: { fetchedAt: number; load: () => Promise<SavedPhoto[]> },
+) {
   const [items, setItems] = useState<PhotoItem[]>(() =>
     initial.map((photo) => ({ key: `saved-${photo.id}`, src: photo.url, local: false, status: 'done', photoId: photo.id })),
   )
   const [pickError, setPickError] = useState<string>()
   const nextKey = useRef(0)
+  // 保存済みの写真の URL を取得した時刻と、取り直し中か
+  const savedFetchedAt = useRef(reload?.fetchedAt ?? 0)
+  const reloading = useRef(false)
   // createObjectURL で作った URL。アンマウント時にまとめて解放する
   const objectUrls = useRef(new Set<string>())
 
@@ -86,8 +99,29 @@ export function usePhotoUploads(initial: { id: number; url: string }[]) {
     })
   }
 
+  /**
+   * 保存済みの写真が読めなかったとき。期限切れの可能性があれば URL を取り直し、保存済みの写真の src だけを差し替える
+   * （並び順・入力中の内容はそのまま）。取り直しに失敗したら何もしない（プレースホルダーのまま）。
+   */
+  function handleSavedImageError() {
+    if (!reload || reloading.current || !isPhotoUrlMaybeExpired(savedFetchedAt.current)) return
+    reloading.current = true
+    reload
+      .load()
+      .then((photos) => {
+        savedFetchedAt.current = Date.now()
+        const urls = new Map(photos.map((photo) => [`saved-${photo.id}`, photo.url]))
+        setItems((prev) => prev.map((item) => ({ ...item, src: urls.get(item.key) ?? item.src })))
+      })
+      .catch(() => {})
+      .finally(() => {
+        reloading.current = false
+      })
+  }
+
   return {
     items,
+    handleSavedImageError,
     pickError,
     addFiles,
     remove,

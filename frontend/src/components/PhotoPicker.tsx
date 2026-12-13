@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { PHOTO_TYPES } from '../api/photos'
 import { CameraIcon, PlusIcon } from './icons'
+import { PhotoImage } from './PhotoImage'
 import { MAX_PHOTOS, type PhotoItem, type usePhotoUploads } from './usePhotoUploads'
 
 type Props = {
@@ -56,6 +57,7 @@ export function PhotoPicker({ photos, error }: Props) {
               photos.remove(item.key)
               setMenuKey(undefined)
             }}
+            onImageError={item.local ? undefined : photos.handleSavedImageError}
           />
         ))}
         {Array.from({ length: MAX_PHOTOS - items.length }, (_, i) => (
@@ -90,9 +92,11 @@ type SlotProps = {
   onCloseMenu: () => void
   onThumbnail: () => void
   onRemove: () => void
+  /** 保存済みの写真（署名付きURL）が読めなかったとき */
+  onImageError?: () => void
 }
 
-function PhotoSlot({ item, index, menuOpen, onToggleMenu, onCloseMenu, onThumbnail, onRemove }: SlotProps) {
+function PhotoSlot({ item, index, menuOpen, onToggleMenu, onCloseMenu, onThumbnail, onRemove, onImageError }: SlotProps) {
   const ref = useRef<HTMLDivElement>(null)
   const isThumbnail = index === 0
   const state = item.status === 'uploading' ? 'アップロード中' : item.status === 'error' ? 'アップロードに失敗しました' : undefined
@@ -128,7 +132,12 @@ function PhotoSlot({ item, index, menuOpen, onToggleMenu, onCloseMenu, onThumbna
           item.status === 'error' ? 'ring-2 ring-danger' : ''
         }`}
       >
-        <img src={item.src} alt="" className={`size-full object-cover ${item.status === 'done' ? '' : 'opacity-40'}`} />
+        <PhotoImage
+          src={item.src}
+          alt=""
+          className={`size-full ${item.status === 'done' ? '' : 'opacity-40'}`}
+          onError={onImageError}
+        />
         {isThumbnail && (
           <span className="absolute top-1.5 left-1.5 rounded-full bg-primary px-2 py-0.5 text-[9px] font-bold text-white">
             サムネイル
