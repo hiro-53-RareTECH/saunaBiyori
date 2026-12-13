@@ -53,6 +53,11 @@ export function deleteRecord(id: number): Promise<void> {
   return apiFetch<void>(`/api/sauna-records/${id}`, { method: 'DELETE' })
 }
 
+/** お気に入りの登録（PUT）・解除（DELETE）。204。何度呼んでも同じ結果（docs/decisions.md #9） */
+export function setFavorite(id: number, favorite: boolean): Promise<void> {
+  return apiFetch<void>(`/api/sauna-records/${id}/favorite`, { method: favorite ? 'PUT' : 'DELETE' })
+}
+
 /** 一覧の並び順（docs/api.md） */
 export const RECORD_SORT_KEYS = ['new', 'old', 'rating', 'favorite'] as const
 export type RecordSortKey = (typeof RECORD_SORT_KEYS)[number]

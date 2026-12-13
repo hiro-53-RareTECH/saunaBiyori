@@ -47,14 +47,14 @@ describe('RecordDetail', () => {
     expect(screen.getByText('4.3')).toBeInTheDocument()
     expect(screen.getByText('薪ストーブの香りが最高')).toBeInTheDocument()
     expect(screen.getByRole('img', { name: '写真はありません' })).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: 'お気に入り登録済み' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'お気に入り', pressed: true })).toBeInTheDocument()
   })
 
   it('お気に入りでなく感想がなければ、ハートは未登録・感想の欄は出さない', async () => {
     fetchMock.mockResolvedValue(json(200, { ...record, favorite: false, feedback: null }))
     renderRoute('/records/7')
 
-    expect(await screen.findByRole('img', { name: 'お気に入り未登録' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'お気に入り', pressed: false })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '感想' })).not.toBeInTheDocument()
   })
 
@@ -140,5 +140,68 @@ describe('RecordDetail', () => {
     await userEvent.keyboard('{Escape}')
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  describe('右上のハート（お気に入り）', () => {
+    /** GET は record を返し、お気に入りの API は favorite の結果を返す */
+    function respond(favorite: (method: string) => Promise<Response>) {
+      fetchMock.mockImplementation(async (url, init) => {
+        if (url === '/api/sauna-records/7/favorite') return favorite(init!.method!)
+        return json(200, record)
+      })
+    }
+
+    it('応答を待たずに切り替わり、解除は DELETE・登録は PUT を呼ぶ', async () => {
+      let release = () => {}
+      respond(
+        () =>
+          new Promise((resolve) => {
+            release = () => resolve(new Response(null, { status: 204 }))
+          }),
+      )
+      renderRoute('/records/7')
+
+      await userEvent.click(await screen.findByRole('button', { name: 'お気に入り', pressed: true }))
+      // まだ応答していないが、表示は切り替わっている
+      expect(screen.getByRole('button', { name: 'お気に入り', pressed: false })).toBeInTheDocument()
+      release()
+
+      await userEvent.click(screen.getByRole('button', { name: 'お気に入り', pressed: false }))
+      expect(screen.getByRole('button', { name: 'お気に入り', pressed: true })).toBeInTheDocument()
+      release()
+
+      const calls = fetchMock.mock.calls.filter(([url]) => url === '/api/sauna-records/7/favorite')
+      expect(calls.map(([, init]) => init?.method)).toEqual(['DELETE', 'PUT'])
+      await waitFor(() => expect(screen.getByRole('button', { name: 'お気に入り', pressed: true })).toBeInTheDocument())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('失敗したら元に戻してエラーを表示し、次に成功したらエラーを消す', async () => {
+      respond(async () => new Response('{}', { status: 500 }))
+      renderRoute('/records/7')
+
+      await userEvent.click(await screen.findByRole('button', { name: 'お気に入り', pressed: true }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('お気に入りを変更できませんでした')
+      expect(screen.getByRole('button', { name: 'お気に入り', pressed: true })).toBeInTheDocument()
+
+      respond(async () => new Response(null, { status: 204 }))
+      await userEvent.click(screen.getByRole('button', { name: 'お気に入り', pressed: true }))
+      await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
+      expect(screen.getByRole('button', { name: 'お気に入り', pressed: false })).toBeInTheDocument()
+    })
+
+    it('記録が削除済み（404）なら「記録が見つかりません」', async () => {
+      fetchMock.mockResolvedValueOnce(json(200, record))
+      renderRoute('/records/7')
+      const heart = await screen.findByRole('button', { name: 'お気に入り' })
+      // 別のタブで削除された。以降はお気に入りも閲覧も 404
+      fetchMock.mockImplementation(async () => json(404, { message: '記録が見つかりません' }))
+
+      await userEvent.click(heart)
+
+      expect(await screen.findByText('記録が見つかりません')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
   })
 })
