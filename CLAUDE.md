@@ -41,6 +41,8 @@ Claude が実行するとき:
 - `docker compose exec` には `-T` を付ける（TTY がないため）
 - backend が healthy になる前（初回・`down -v` 後は数分かかる）に `exec backend ./gradlew` を実行しない。bootRun が Gradle のロックの取り合いで失敗する。状態は `docker compose ps`
 - backend の起動が失敗したら `docker compose up -d` で起動し直す
+- PR の本文の編集は `gh pr edit` が失敗する（Projects (classic) の廃止による GraphQL のエラー）。`gh api -X PATCH repos/{owner}/{repo}/pulls/<番号> -F body=@<ファイル>` を使う
+- CI の結果は `gh api repos/{owner}/{repo}/actions/runs/<ID>/jobs`（`gh run view --json jobs` はこの環境の gh では使えない）
 
 ## 全体の決まりごと
 - 仕様は `docs/api.md` と `docs/er.md` が正。実装と食い違ったら、勝手にどちらかを変えずに確認すること。仕様を変えたときは docs も同じ変更で更新する

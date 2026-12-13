@@ -56,6 +56,9 @@ jobs:
       TEST_DB_URL: jdbc:postgresql://db:5432/sauna_test
       DB_USERNAME: sauna
       DB_PASSWORD: sauna
+      # コンテナ内の Java はホームを /root とみなすが、actions/cache の ~ は /github/home になる。
+      # 置き場所をそろえないとキャッシュが保存されず、毎回 Maven Central から取得して 429 になることがある
+      GRADLE_USER_HOME: /github/home/.gradle
     defaults:
       run:
         working-directory: backend
@@ -64,8 +67,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
+            /github/home/.gradle/caches
+            /github/home/.gradle/wrapper
           key: gradle-${{ hashFiles('backend/build.gradle.kts', 'backend/settings.gradle.kts', 'backend/gradle/wrapper/gradle-wrapper.properties') }}
       - run: ./gradlew test --no-daemon
 

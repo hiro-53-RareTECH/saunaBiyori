@@ -40,6 +40,8 @@
 - main への直接 push を禁止し、Pull Request を必須にする
 - CI が通っていないとマージできないようにする
 - force push と削除を禁止する
+- GitHub のルールセット「mainの保護」で設定済み。必須チェックは CI のジョブ名と一致させている。ci.yml のジョブ名を変えるときはルールセットも直す（decisions #49）
+- main が保護されているので、docs だけの変更（roadmap のチェックなど）もブランチと PR で行う
 
 ### デプロイ
 - main へのマージで、CI がテストを実行し、Docker イメージ（prod ステージ）を作成して ECR に push し、dev 環境にデプロイする（タグはコミットの SHA）
