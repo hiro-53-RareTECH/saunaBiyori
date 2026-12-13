@@ -16,8 +16,9 @@
 | 新規登録 | signUp | email, password, preferred_username | /signup/confirm?email= | UsernameExistsException（メール重複）、InvalidPasswordException |
 | 登録確認 | confirmSignUp → autoSignIn | email, code | POST /api/profile → /records | CodeMismatchException、ExpiredCodeException |
 | 確認コード再送 | resendSignUpCode | email | | LimitExceededException |
-| パスワード再設定コード送信 | resetPassword | email | /new-password?email= | |
-| 新しいパスワード設定 | confirmResetPassword | email, code, newPassword | /completed-password | CodeMismatchException、ExpiredCodeException |
+| パスワード再設定コード送信 | resetPassword | email | /new-password?email= | LimitExceededException。UserNotFoundException は成功として扱う（登録の有無を見せない。decisions #48） |
+| パスワード再設定コード再送 | resetPassword（もう一度呼ぶ） | email | 表示を「再送信しました」に | LimitExceededException |
+| 新しいパスワード設定 | confirmResetPassword | email, code, newPassword | （ログイン済みなら signOut）→ /completed-password | CodeMismatchException、ExpiredCodeException、InvalidPasswordException、LimitExceededException |
 | メールアドレス変更 | updateUserAttributes → confirmUserAttribute | email → code | マイページ再表示 | CodeMismatchException |
 | パスワード変更 | updatePassword | oldPassword, newPassword | | NotAuthorizedException（現在のパスワード違い） |
 | ログアウト | signOut | | キャッシュ削除 → / | |

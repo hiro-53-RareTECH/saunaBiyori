@@ -23,7 +23,7 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
    docker compose up --build
    ```
 4. ブラウザで http://localhost:5173 を開く（API のヘルスチェックは http://localhost:8080/actuator/health）
-5. 「新規登録」からアカウントを作る（実在するメールアドレスに確認コードが届きます）
+5. 「新規登録」からアカウントを作る（実在するメールアドレスに確認コードが届きます。迷惑メールフォルダに入ることがあります）
 
 止めるときは `Ctrl + C` のあと `docker compose down`。データも消すときは `docker compose down -v`。
 

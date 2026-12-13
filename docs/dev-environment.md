@@ -66,6 +66,7 @@ compose.yaml の値には既定値（`${VAR:-既定値}`）を付けているの
 - **root の空のフォルダ**: 匿名ボリュームのマウント先として、Docker がホストに `frontend/node_modules`・`backend/build`・`backend/.gradle` を空のまま（root の持ち物で）作る。中身はコンテナ内にあり、Git の対象外。消したいときは `docker compose down -v` のあと `sudo rm -rf` で
 - **node_modules が古いまま残る**: frontend の `node_modules` は匿名ボリュームなので、コンテナを作り直しても前の中身が残る（`up --build`・`--force-recreate`・`--renew-anon-volumes`（`-V`）でも残ることを Docker Compose v2.36 で確認）。package.json が変わったら `docker compose exec frontend npm ci`、または `docker compose rm -sfv frontend` → `docker compose up -d frontend`
 - **Gradle のロック**: backend の起動中（healthy になる前）に別の `./gradlew` を実行すると、Gradle のキャッシュのロックを取り合って bootRun が失敗する。`docker compose ps` で healthy を確認してから実行する。失敗したら `docker compose up -d` でもう一度起動する
+- **Cognito のメールが届かない**: dev は Cognito の既定の送信機能（送信元 `no-reply@verificationemail.com`、1日50通まで。decisions #38）で、迷惑メールフォルダに入ることが多い。それでも見つからなければ、Cognito が送信処理をしたかを CloudTrail で確かめる（`aws cloudtrail lookup-events --lookup-attributes AttributeKey=EventSource,AttributeValue=cognito-idp.amazonaws.com`。`ForgotPassword` などがエラーなしなら、Cognito 側は送信済み）
 - **エディタの補完**: `node_modules` と Gradle のキャッシュはコンテナ内にある。エディタで型補完を使いたいときは、VS Code の Dev Containers でコンテナに接続するか、ホストでも `npm ci` する
 
 ## よく使うコマンド
