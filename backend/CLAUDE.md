@@ -4,7 +4,7 @@
 - `auth/` JWTの検証設定（SecurityConfig）、`CurrentUserResolver`（sub → User）
 - `profile/` `record/` `photo/` 各機能の Controller / Service / Repository / DTO / Entity
 - `storage/` S3の署名付きURL発行・存在確認・削除（`S3Presigner`, `S3Client`）
-- `common/` 例外とエラーレスポンス（`@RestControllerAdvice`）
+- `common/` 例外とエラーレスポンス（`@RestControllerAdvice`）、`ClockConfig`（日本時間の `Clock`。「今日」は `LocalDate.now(clock)` で求め、テストでは固定した Clock に差し替える）
 - DBマイグレーション: `src/main/resources/db/migration/`（ルールは `.claude/rules/db-migration.md`）
 
 ## 決まりごと
@@ -15,7 +15,7 @@
 - ログイン中のユーザーは `@AuthenticationPrincipal Jwt jwt` → `CurrentUserResolver.require(jwt)` で取得する（users に行がなければ 403）。`find(jwt)` は /api/profile 用
 - 記録・写真の検索は必ず `findByIdAndUserId` のように user_id で絞る。見つからなければ404（403にしない）
 - 並び替えは決めた値（new/old/rating/favorite）だけを受け付ける。最後に id で並べて順番を確定させる
-- エラーレスポンスは `{ "message": "...", "errors": { "項目名": "メッセージ" } }`（errors は入力エラーのときだけ）。`common/` の `ApiException` の子（`NotFoundException` など）を投げれば `GlobalExceptionHandler` がこの形で返す。401・403 は Security のフィルターで起きるので `auth/JsonSecurityErrorHandler` が返す
+- エラーレスポンスは `{ "message": "...", "errors": { "項目名": "メッセージ" } }`（errors は入力エラーのときだけ）。`common/` の `ApiException` の子（`NotFoundException` など。項目のエラーは `BadRequestException(項目名, メッセージ)`）を投げれば `GlobalExceptionHandler` がこの形で返す。401・403 は Security のフィルターで起きるので `auth/JsonSecurityErrorHandler` が返す
 - S3のキーはサーバーで決める（`users/{userId}/photos/{UUID}.{ext}`）。クライアントから受け取ったキーは、自分のプレフィックスか確認してから使う
 - 記録や写真を削除したら、S3のオブジェクトも削除する（DBの削除が成功した後に）
 - S3 は `S3_ENDPOINT`（Spring から）と `S3_PUBLIC_ENDPOINT`（署名付きURL用）を分けて使い、パス形式（`forcePathStyle`）でアクセスする。本番ではどちらも未設定で AWS の標準のエンドポイント（docs/dev-environment.md）
