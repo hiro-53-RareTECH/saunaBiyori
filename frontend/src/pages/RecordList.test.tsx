@@ -42,6 +42,7 @@ function requestedUrls() {
 function respondWith(handler: (sort: string, page: number) => RecordPage) {
   fetchMock.mockImplementation(async (url) => {
     const { pathname, searchParams } = new URL(url as string, 'http://localhost')
+    if (pathname === '/api/profile') return json({ id: 1, username: 'サウナ太郎', profileImageUrl: null, totalCount: 1 })
     const detail = /^\/api\/sauna-records\/(\d+)$/.exec(pathname)
     if (detail) {
       const record = { ...item(Number(detail[1])), photos: [] }
@@ -270,7 +271,7 @@ describe('RecordList', () => {
     await screen.findByRole('link', { name: 'サウナ1' })
 
     await userEvent.click(screen.getByRole('link', { name: 'マイページ' }))
-    expect(await screen.findByRole('heading', { name: 'マイページ（準備中）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'マイページ' })).toBeInTheDocument()
 
     await router.navigate('/records')
     await userEvent.click(await screen.findByRole('link', { name: '記録を作成' }))

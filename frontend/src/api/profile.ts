@@ -17,3 +17,13 @@ export function createProfile(username: string): Promise<Profile> {
     body: JSON.stringify({ username }),
   })
 }
+
+export type UpdatedProfile = Omit<Profile, 'totalCount'>
+
+/** ユーザー名の変更。レスポンスに totalCount は含まれない（docs/api.md） */
+export function updateProfile(username: string): Promise<UpdatedProfile> {
+  return apiFetch<UpdatedProfile>('/api/profile', {
+    method: 'PUT',
+    body: JSON.stringify({ username }),
+  })
+}

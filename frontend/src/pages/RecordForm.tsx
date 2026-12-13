@@ -171,6 +171,8 @@ function RecordFormBody({ recordId, initial, initialPhotos, photosFetchedAt }: B
     onSuccess: (record) => {
       queryClient.setQueryData(['records', record.id], record)
       void queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+      // 総記録数（totalCount）が変わるので、マイページを開いたときに取り直す
+      if (!isEdit) void queryClient.invalidateQueries({ queryKey: ['profile'] })
       // ブラウザの戻るで送信済みのフォームに戻らないよう、履歴を置き換える
       navigate(`/records/${record.id}`, { replace: true })
     },

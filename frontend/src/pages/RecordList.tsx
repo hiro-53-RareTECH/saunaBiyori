@@ -78,6 +78,8 @@ export default function RecordList() {
     setDeleting(null)
     queryClient.removeQueries({ queryKey: ['records', id] })
     void queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+    // 総記録数（totalCount）が変わるので、マイページを開いたときに取り直す
+    void queryClient.invalidateQueries({ queryKey: ['profile'] })
   }
   const remove = useMutation({
     mutationFn: (id: number) => deleteRecord(id),

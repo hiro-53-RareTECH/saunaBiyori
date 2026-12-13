@@ -7,11 +7,10 @@
 - `src/auth/` Amplify（Cognito）関連。`RequireAuth`（認証が必要な画面のガード）、`GuestOnly`（ログイン前の画面。ログイン済みなら /records へ）、`ensureProfile()`、`requestPasswordReset()`（未登録のメールアドレスも成功扱い）、Cognito のエラーの日本語化（`errors.ts`）
 - `src/lib/` 画面に依存しない関数（`date.ts`: 日本時間の今日 `todayInTokyo()`、日付の表示）
 - `src/routes.tsx` ルーティング。URLは docs/screens.md のとおり
-- `src/pages/MyPagePlaceholder.tsx` はマイページの仮画面（/mypage。仮のログアウトボタンだけ）。4章で MyPage に置き換える
 
 ## 決まりごと
 - サーバーのデータ取得・更新は TanStack Query を使う（`useQuery` / `useMutation`）
-- キャッシュのキーは 記録 `['records', id]`、一覧 `['records', 'list', sort, page]`。更新したら関係するキーを invalidate する（表示中の一覧を取り直す必要がなければ `refetchType: 'none'`）
+- キャッシュのキーは 記録 `['records', id]`、一覧 `['records', 'list', sort, page]`、プロフィール `['profile']`（totalCount を含むので、記録の作成・削除のあとにも invalidate する）、Cognito の属性 `['userAttributes']`。更新したら関係するキーを invalidate する（表示中の一覧を取り直す必要がなければ `refetchType: 'none'`）
 - 画面の振る舞い（履歴の置き換え、確認ダイアログ、404 の扱い、楽観的更新、エラーの出し方）は docs/screens.md の「画面共通の振る舞い」に合わせる
 - 一覧の並び順とページ番号は画面のURLのクエリ（`?sort=new&page=1`）で持つ。リロードしても状態が保たれるように
 - フォームは `<form onSubmit>` で、`e.preventDefault()` してから `apiFetch` で JSON を送る
