@@ -42,7 +42,7 @@ function NewPasswordForm({ email }: { email: string }) {
         newPassword: values.password,
       })
       // ログイン済みで開いた場合はログアウトする。完了画面から /login（GuestOnly）へ戻れるようにし、
-      // 新しいパスワードでログインし直してもらう（docs/decisions.md #41）
+      // 新しいパスワードでログインし直してもらう（docs/decisions.md #48）
       const signedIn = await getCurrentUser().then(
         () => true,
         () => false,

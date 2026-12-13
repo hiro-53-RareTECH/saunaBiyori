@@ -44,7 +44,6 @@
 | 38 | dev の確認メールは Cognito の既定の送信機能を使う（SES は使わない） | 1日50通の上限があるが、dev には十分。本番で足りなくなったら SES に切り替える |
 | 39 | Spring が返す 401（トークンなし・無効）・403 も `{message}` の JSON（AuthenticationEntryPoint・AccessDeniedHandler） | エラーの形を API 全体でそろえ、画面側の処理を1つにする |
 | 40 | `JwtDecoder` は issuer-uri からの自動設定ではなく JWKS の URL（`{issuer}/.well-known/jwks.json`）から作り、発行者・token_use・client_id の検証を足す | 自動設定は起動時に issuer へ通信するため、`.env` なし（#28）やネットワークなしのテストで起動できない。JWKS は最初の検証時に取得する |
-| 41 | パスワード再設定: 登録されていないメールアドレスでも「確認コードを送信しました」として NewPassword へ進む。再設定の3画面はログイン済みでも開け、ログイン済みで変更したらログアウトしてから完了画面へ | メールアドレスの登録有無を画面で推測させない（#37 と同じ考え）。ログイン済みの人も忘れたときに使えるようにする。ログアウトしないと完了画面の「ログイン画面へ戻る」が /records に飛ばされ、新しいパスワードでのログインを案内できない |
 | 41 | users に行がないとき、GET /api/profile は 404、それ以外の /api は 403（`CurrentUserResolver.require`） | プロフィール作成前に記録などを作らせない。404 にすると「記録がない」と区別できないため 403 にする |
 | 42 | GET /api/profile の profileImageUrl は、画像機能（4章）までは常に null | 1章では画像を扱わない。レスポンスの形は先に docs/api.md に合わせておく |
 | 43 | DB の状態に依存する API のテストは `@SpringBootTest` ＋ MockMvc ＋ `jwt()` ＋ `@Transactional`（sauna_test）。token_use・client_id は検証ロジックの単体テスト | `@WebMvcTest` で Service をモックすると、409・他人のデータなど DB の状態による動きを確かめられない。`jwt()` は JwtDecoder を通らない |
@@ -52,6 +51,7 @@
 | 45 | 確認コードの入力後に自動ログイン（autoSignIn）できないとき（Login から来た・途中でリロードした）は、/login へ移動して「登録が完了しました。ログインしてください」を表示する | Amplify の autoSignIn は signUp を呼んだ画面の状態（メモリ）にしか残らない。パスワードを画面間で持ち回らない |
 | 46 | ログイン後の ensureProfile() が失敗したら signOut してエラーを表示する | プロフィール（users の行）がないままログイン状態が残ると、/records 以降の API がすべて 403 になる |
 | 47 | Cognito のエラーは `src/auth/errors.ts` で `error.name` から日本語にする。上限系（LimitExceeded・TooManyRequests・TooManyFailedAttempts）は同じ文言。知らないエラーは共通の文言 | 画面ごとに文言がぶれないようにする |
+| 48 | パスワード再設定: 登録されていないメールアドレスでも「確認コードを送信しました」として NewPassword へ進む。再設定の3画面はログイン済みでも開け、ログイン済みで変更したらログアウトしてから完了画面へ | メールアドレスの登録有無を画面で推測させない（#37 と同じ考え）。ログイン済みの人も忘れたときに使えるようにする。ログアウトしないと完了画面の「ログイン画面へ戻る」が /records に飛ばされ、新しいパスワードでのログインを案内できない |
 
 ## docs と実装の食い違い（どちらに合わせたか）
 

@@ -26,7 +26,7 @@ export const routes: RouteObject[] = [
   },
   // 確認コードの入力後に自動ログインしてから /records へ移動するため、ガードを付けない
   { path: '/signup/confirm', element: <SignUpConfirm /> },
-  // パスワード再設定はログイン済みの人も使う（忘れたとき）ため、ガードを付けない（docs/decisions.md #41）
+  // パスワード再設定はログイン済みの人も使う（忘れたとき）ため、ガードを付けない（docs/decisions.md #48）
   { path: '/password-reset', element: <PasswordReset /> },
   { path: '/new-password', element: <NewPassword /> },
   { path: '/completed-password', element: <PasswordChanged /> },
