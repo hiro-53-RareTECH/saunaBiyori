@@ -59,13 +59,14 @@ export class AuthStack extends Stack {
       refreshTokenValidity: Duration.days(30),
     });
 
+    // CloudFormation は日本語を「?」に化けさせて保存し、cdk diff に毎回差分が出るため description は英語で書く
     new CfnOutput(this, 'UserPoolId', {
       value: this.userPool.userPoolId,
-      description: '.env の USER_POOL_ID に記入する',
+      description: 'Set as USER_POOL_ID in .env',
     });
     new CfnOutput(this, 'UserPoolClientId', {
       value: this.userPoolClient.userPoolClientId,
-      description: '.env の USER_POOL_CLIENT_ID に記入する',
+      description: 'Set as USER_POOL_CLIENT_ID in .env',
     });
   }
 }

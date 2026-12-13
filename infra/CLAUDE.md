@@ -26,6 +26,7 @@ CDK（TypeScript）のプロジェクト。今あるのは `AuthStack` だけ（
 - 機密情報はタスク定義の `secrets` で Secrets Manager から渡す。`environment` に平文で書かない
 - タスクロールは最小権限: 写真バケットの `users/*` への Get/Put/Delete、ECS Exec 用の ssmmessages。実行ロールは ECR の pull、ログ出力、該当シークレットの取得だけ
 - 写真バケットは Block Public Access、CORS の許可オリジンはアプリのドメインだけ（GET・PUT）
+- CloudFormation に渡る文字列（Output・パラメータ・リソースの description など）は英語（ASCII）で書く。日本語は「?」に化けて保存され、`cdk diff` に差分が出続ける。コードのコメントは日本語でよい
 - ECS サービスはデプロイのサーキットブレーカー（ロールバックあり）と ECS Exec を有効にする
 
 ## コマンド（infra/ で実行）

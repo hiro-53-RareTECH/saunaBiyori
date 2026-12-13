@@ -92,6 +92,12 @@ describe('AuthStack', () => {
     template.hasOutput('UserPoolId', {});
     template.hasOutput('UserPoolClientId', {});
   });
+
+  test('出力の説明は ASCII だけ（日本語は CloudFormation で化け、cdk diff に差分が出続ける）', () => {
+    for (const output of Object.values(template.findOutputs('*'))) {
+      expect(output.Description ?? '').toMatch(/^[\x20-\x7e]*$/);
+    }
+  });
 });
 
 describe('resolveEnvName', () => {
