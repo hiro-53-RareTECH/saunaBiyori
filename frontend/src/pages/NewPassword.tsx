@@ -81,7 +81,7 @@ function NewPasswordForm({ email }: { email: string }) {
       <div className="flex gap-3 rounded-field bg-accent/15 px-4 py-3 text-xs leading-relaxed text-ink">
         <MailIcon />
         <p>
-          {email} に確認コードを送信しました。メールに記載された6桁のコードと、新しいパスワード（8文字以上）を入力してください。
+          {email} に確認コードを送信しました。メールに記載された6桁のコードと、新しいパスワード（8文字以上）を入力してください。メールが見当たらない場合は、迷惑メールフォルダもご確認ください。
         </p>
       </div>
 
