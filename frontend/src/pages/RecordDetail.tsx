@@ -65,6 +65,8 @@ export default function RecordDetail() {
   const leaveDeleted = () => {
     queryClient.removeQueries({ queryKey: ['records', id] })
     void queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+    // 総記録数（totalCount）が変わるので、マイページを開いたときに取り直す
+    void queryClient.invalidateQueries({ queryKey: ['profile'] })
     navigate('/records', { replace: true })
   }
   const remove = useMutation({

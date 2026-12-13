@@ -13,11 +13,11 @@ import { authErrorMessage } from '../auth/errors'
 type Fields = 'username' | 'email' | 'password' | 'passwordConfirm'
 type Values = Record<Fields, string>
 
-/** 画面での入力チェック。username は POST /api/profile と同じ 1〜50文字（空白だけは不可） */
+/** 画面での入力チェック。username は POST /api/profile と同じ 前後の空白を除いて1〜50文字 */
 function validate(v: Values): Partial<Record<Fields, string>> {
   const errors: Partial<Record<Fields, string>> = {}
   if (!v.username.trim()) errors.username = 'ユーザー名を入力してください'
-  else if (v.username.length > 50) errors.username = 'ユーザー名は50文字以内で入力してください'
+  else if (v.username.trim().length > 50) errors.username = 'ユーザー名は50文字以内で入力してください'
   if (!v.email.trim()) errors.email = 'メールアドレスを入力してください'
   if (v.password.length < 8) errors.password = 'パスワードは8文字以上で入力してください'
   if (v.password !== v.passwordConfirm) errors.passwordConfirm = 'パスワードが一致しません'
