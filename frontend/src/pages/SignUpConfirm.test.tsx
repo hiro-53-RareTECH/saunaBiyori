@@ -38,7 +38,7 @@ describe('SignUpConfirm', () => {
     const { router } = renderRoute(path)
     await submitCode()
 
-    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧（準備中）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧' })).toBeInTheDocument()
     expect(confirmSignUp).toHaveBeenCalledWith({ username: 'taro@example.com', confirmationCode: '123456' })
     expect(ensureProfile).toHaveBeenCalledOnce()
     expect(router.state.location.pathname).toBe('/records')

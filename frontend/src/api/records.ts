@@ -40,3 +40,37 @@ export function createRecord(input: SaunaRecordInput): Promise<SaunaRecord> {
     body: JSON.stringify(input),
   })
 }
+
+/** 一覧の並び順（docs/api.md） */
+export const RECORD_SORT_KEYS = ['new', 'old', 'rating', 'favorite'] as const
+export type RecordSortKey = (typeof RECORD_SORT_KEYS)[number]
+
+/** 一覧の1件 */
+export type RecordListItem = {
+  id: number
+  saunaName: string
+  /** YYYY-MM-DD */
+  visitDay: string
+  /** 写真がなければ null。写真機能（3章）までは常に null */
+  thumbnailUrl: string | null
+  saunaRoom: number
+  coldBath: number
+  relaxationArea: number
+  overallScore: number
+  favorite: boolean
+  feedback: string | null
+}
+
+/** 一覧のレスポンス。page は実際に返したページ（範囲外を指定すると最後のページ） */
+export type RecordPage = {
+  records: RecordListItem[]
+  page: number
+  size: number
+  totalElements: number
+  totalPages: number
+}
+
+export function listRecords(sort: RecordSortKey, page: number): Promise<RecordPage> {
+  const query = new URLSearchParams({ sort, page: String(page) })
+  return apiFetch<RecordPage>(`/api/sauna-records?${query}`)
+}

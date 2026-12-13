@@ -2,13 +2,14 @@ import type { RouteObject } from 'react-router'
 import { GuestOnly } from './auth/GuestOnly'
 import { RequireAuth } from './auth/RequireAuth'
 import Login from './pages/Login'
+import MyPagePlaceholder from './pages/MyPagePlaceholder'
 import NewPassword from './pages/NewPassword'
 import NotFound from './pages/NotFound'
 import PasswordChanged from './pages/PasswordChanged'
 import PasswordReset from './pages/PasswordReset'
 import RecordDetail from './pages/RecordDetail'
 import RecordForm from './pages/RecordForm'
-import RecordListPlaceholder from './pages/RecordListPlaceholder'
+import RecordList from './pages/RecordList'
 import SignUp from './pages/SignUp'
 import SignUpConfirm from './pages/SignUpConfirm'
 import Start from './pages/Start'
@@ -36,9 +37,11 @@ export const routes: RouteObject[] = [
     // 未ログインなら /login へ
     element: <RequireAuth />,
     children: [
-      { path: '/records', element: <RecordListPlaceholder /> },
+      { path: '/records', element: <RecordList /> },
       { path: '/records/new', element: <RecordForm /> },
       { path: '/records/:id', element: <RecordDetail /> },
+      // 4章で MyPage に置き換える
+      { path: '/mypage', element: <MyPagePlaceholder /> },
     ],
   },
   { path: '*', element: <NotFound /> },
