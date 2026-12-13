@@ -1,8 +1,14 @@
 package com.saunabiyori.storage;
 
 import java.time.Duration;
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
@@ -12,6 +18,8 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 /** S3 の署名付きURL発行・存在確認・削除。キーはサーバーで決めたものだけを渡す。 */
 @Service
 public class StorageService {
+
+	private static final Logger log = LoggerFactory.getLogger(StorageService.class);
 
 	private final S3Client s3Client;
 	private final S3Presigner s3Presigner;
@@ -34,6 +42,14 @@ public class StorageService {
 				.url().toString();
 	}
 
+	/** 画像を表示するための署名付きURL（GET）。 */
+	public String presignGet(String key, Duration expiresIn) {
+		return s3Presigner.presignGetObject(p -> p
+				.signatureDuration(expiresIn)
+				.getObjectRequest(o -> o.bucket(bucket).key(key)))
+				.url().toString();
+	}
+
 	/** オブジェクトのサイズと Content-Type。存在しなければ empty。 */
 	public Optional<ObjectInfo> head(String key) {
 		try {
@@ -53,6 +69,38 @@ public class StorageService {
 	/** 削除。存在しなくてもエラーにしない（S3 の DeleteObject の仕様）。 */
 	public void delete(String key) {
 		s3Client.deleteObject(d -> d.bucket(bucket).key(key));
+	}
+
+	/**
+	 * DB のトランザクションがコミットされた後に削除する（ロールバックされたら削除しない）。
+	 * 削除の失敗はログに出すだけ（DB の変更は確定済み。残ったオブジェクトは使われないだけ）。
+	 * トランザクションの外で呼ばれたら、その場で削除する。
+	 */
+	public void deleteAfterCommit(Collection<String> keys) {
+		if (keys.isEmpty()) {
+			return;
+		}
+		List<String> targets = List.copyOf(keys);
+		if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+			deleteQuietly(targets);
+			return;
+		}
+		TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+			@Override
+			public void afterCommit() {
+				deleteQuietly(targets);
+			}
+		});
+	}
+
+	private void deleteQuietly(List<String> keys) {
+		for (String key : keys) {
+			try {
+				delete(key);
+			} catch (RuntimeException e) {
+				log.warn("S3 のオブジェクトを削除できませんでした: {}", key, e);
+			}
+		}
 	}
 
 	public record ObjectInfo(long size, String contentType) {

@@ -2,6 +2,7 @@ package com.saunabiyori.record;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -14,12 +15,17 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.saunabiyori.common.ClockConfig;
+import com.saunabiyori.photo.PhotoStatus;
+import com.saunabiyori.photo.SaunaPhoto;
+import com.saunabiyori.photo.SaunaPhotoRepository;
 import com.saunabiyori.profile.User;
 import com.saunabiyori.profile.UserRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -72,6 +78,9 @@ class SaunaRecordControllerTest {
 
 	@Autowired
 	SaunaRecordRepository recordRepository;
+
+	@Autowired
+	SaunaPhotoRepository photoRepository;
 
 	private final JsonMapper json = JsonMapper.builder().build();
 
@@ -173,11 +182,6 @@ class SaunaRecordControllerTest {
 		expectAccepted("feedback", "あ".repeat(500));
 	}
 
-	@Test
-	void photoIdsMustBeEmptyUntilPhotoFeature() throws Exception {
-		expectFieldError("photoIds", List.of(1));
-		expectFieldError("photoIds", null);
-	}
 
 	@Test
 	void favoriteIsRequired() throws Exception {
@@ -189,6 +193,169 @@ class SaunaRecordControllerTest {
 		Map<String, Object> body = validBody();
 		body.put("saunaRoom", "abc");
 		create(body, sub).andExpect(status().isBadRequest()).andExpect(jsonPath("$.message").isString());
+	}
+
+	// ---- 写真（photoIds） ----
+
+	@Test
+	void createAttachesPhotosInGivenOrder() throws Exception {
+		SaunaPhoto a = uploadedPhoto(me);
+		SaunaPhoto b = uploadedPhoto(me);
+		SaunaPhoto c = uploadedPhoto(me);
+		Map<String, Object> body = validBody();
+		body.put("photoIds", List.of(c.getId(), a.getId(), b.getId()));
+
+		String res = create(body, sub)
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.photos[*].id").value(contains(c.getId().intValue(), a.getId().intValue(),
+						b.getId().intValue())))
+				.andExpect(jsonPath("$.photos[0].url").value(containsString(c.getS3Key())))
+				.andExpect(jsonPath("$.photos[0].url").value(containsString("X-Amz-Signature=")))
+				.andReturn().getResponse().getContentAsString();
+		long id = json.readTree(res).get("id").asLong();
+
+		assertThat(photosOfRecord(id)).containsExactly(c.getId(), a.getId(), b.getId());
+		assertThat(sortOrderOf(c)).isEqualTo((short) 0);
+		assertThat(sortOrderOf(a)).isEqualTo((short) 1);
+		assertThat(sortOrderOf(b)).isEqualTo((short) 2);
+	}
+
+	@Test
+	void photoIdsAcceptUpToFive() throws Exception {
+		List<Long> five = new ArrayList<>();
+		for (int i = 0; i < 5; i++) {
+			five.add(uploadedPhoto(me).getId());
+		}
+		expectAccepted("photoIds", five);
+	}
+
+	@Test
+	void sixPhotosIs400() throws Exception {
+		List<Long> six = new ArrayList<>();
+		for (int i = 0; i < 6; i++) {
+			six.add(uploadedPhoto(me).getId());
+		}
+		expectFieldError("photoIds", six);
+		assertThat(photoRepository.findAllById(six)).allMatch(p -> p.getSaunaRecordId() == null);
+	}
+
+	@Test
+	void unusablePhotoIdsAre400AndNothingIsSaved() throws Exception {
+		UUID other = UUID.randomUUID();
+		User otherUser = userRepository.save(new User(other, "ほかの人"));
+		SaunaPhoto mine = uploadedPhoto(me);
+		SaunaPhoto others = uploadedPhoto(otherUser);
+		SaunaPhoto pending = pendingPhoto(me);
+		SaunaPhoto onAnotherRecord = uploadedPhoto(me);
+		Map<String, Object> another = validBody();
+		another.put("photoIds", List.of(onAnotherRecord.getId()));
+		createAndGetId(another, sub);
+
+		// 他人の写真・PENDING の写真・他の記録の写真・存在しない写真・重複・null の要素
+		expectFieldError("photoIds", List.of(mine.getId(), others.getId()));
+		expectFieldError("photoIds", List.of(mine.getId(), pending.getId()));
+		expectFieldError("photoIds", List.of(mine.getId(), onAnotherRecord.getId()));
+		expectFieldError("photoIds", List.of(mine.getId(), Long.MAX_VALUE));
+		expectFieldError("photoIds", List.of(mine.getId(), mine.getId()));
+		expectFieldError("photoIds", Arrays.asList(mine.getId(), null));
+		expectFieldError("photoIds", null);
+
+		// どの写真も紐づいていない（他の記録の写真は元の記録のまま）
+		assertThat(photoRepository.findById(mine.getId()).orElseThrow().getSaunaRecordId()).isNull();
+		assertThat(photoRepository.findById(others.getId()).orElseThrow().getSaunaRecordId()).isNull();
+		assertThat(photoRepository.findById(onAnotherRecord.getId()).orElseThrow().getSaunaRecordId()).isNotNull();
+	}
+
+	@Test
+	void getReturnsPhotosInSortOrder() throws Exception {
+		SaunaPhoto a = uploadedPhoto(me);
+		SaunaPhoto b = uploadedPhoto(me);
+		Map<String, Object> body = validBody();
+		body.put("photoIds", List.of(b.getId(), a.getId()));
+		long id = createAndGetId(body, sub);
+
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(sub)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.photos[*].id").value(contains(b.getId().intValue(), a.getId().intValue())))
+				.andExpect(jsonPath("$.photos[1].url").value(containsString(a.getS3Key())));
+	}
+
+	@Test
+	void updateReordersPhotos() throws Exception {
+		SaunaPhoto a = uploadedPhoto(me);
+		SaunaPhoto b = uploadedPhoto(me);
+		long id = createWithPhotos(a, b);
+
+		Map<String, Object> body = editedBody();
+		body.put("photoIds", List.of(b.getId(), a.getId()));
+		update(id, body, sub)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.photos[*].id").value(contains(b.getId().intValue(), a.getId().intValue())));
+
+		assertThat(photosOfRecord(id)).containsExactly(b.getId(), a.getId());
+	}
+
+	@Test
+	void updateWithSamePhotoIdsKeepsPhotos() throws Exception {
+		SaunaPhoto a = uploadedPhoto(me);
+		SaunaPhoto b = uploadedPhoto(me);
+		long id = createWithPhotos(a, b);
+
+		Map<String, Object> body = editedBody();
+		body.put("photoIds", List.of(a.getId(), b.getId()));
+		update(id, body, sub)
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.photos[*].id").value(contains(a.getId().intValue(), b.getId().intValue())));
+
+		assertThat(photosOfRecord(id)).containsExactly(a.getId(), b.getId());
+	}
+
+	@Test
+	void updateDeletesPhotosRemovedFromPhotoIds() throws Exception {
+		SaunaPhoto a = uploadedPhoto(me);
+		SaunaPhoto b = uploadedPhoto(me);
+		long id = createWithPhotos(a, b);
+
+		Map<String, Object> body = editedBody();
+		body.put("photoIds", List.of(b.getId()));
+		update(id, body, sub).andExpect(status().isOk()).andExpect(jsonPath("$.photos", hasSize(1)));
+
+		assertThat(photoRepository.findById(a.getId())).isEmpty();
+		assertThat(photosOfRecord(id)).containsExactly(b.getId());
+		assertThat(sortOrderOf(b)).isEqualTo((short) 0);
+	}
+
+	@Test
+	void updateWithUnusablePhotoIs400AndKeepsPhotos() throws Exception {
+		UUID other = UUID.randomUUID();
+		User otherUser = userRepository.save(new User(other, "ほかの人"));
+		SaunaPhoto a = uploadedPhoto(me);
+		long id = createWithPhotos(a);
+
+		for (SaunaPhoto unusable : List.of(uploadedPhoto(otherUser), pendingPhoto(me))) {
+			Map<String, Object> body = editedBody();
+			body.put("photoIds", List.of(unusable.getId()));
+			update(id, body, sub)
+					.andExpect(status().isBadRequest())
+					.andExpect(jsonPath("$.errors.photoIds").isString());
+		}
+		// 記録も写真も変わっていない
+		mockMvc.perform(get("/api/sauna-records/{id}", id).with(as(sub)))
+				.andExpect(jsonPath("$.saunaName").value("森のサウナ湯屋"))
+				.andExpect(jsonPath("$.photos[*].id").value(contains(a.getId().intValue())));
+	}
+
+	@Test
+	void updateOtherUsersRecordDoesNotTouchTheirPhotos() throws Exception {
+		UUID other = UUID.randomUUID();
+		User otherUser = userRepository.save(new User(other, "ほかの人"));
+		SaunaPhoto theirs = uploadedPhoto(otherUser);
+		Map<String, Object> body = validBody();
+		body.put("photoIds", List.of(theirs.getId()));
+		long othersId = createAndGetId(body, other);
+
+		update(othersId, editedBody(), sub).andExpect(status().isNotFound());
+		assertThat(photosOfRecord(othersId)).containsExactly(theirs.getId());
 	}
 
 	// ---- 閲覧 ----
@@ -437,7 +604,7 @@ class SaunaRecordControllerTest {
 		Map<String, Object[]> invalid = new LinkedHashMap<>();
 		invalid.put("saunaName", new Object[] { "", "あ".repeat(101), null });
 		invalid.put("visitDay", new Object[] { TODAY_JST.plusDays(1).toString(), null });
-		invalid.put("photoIds", new Object[] { List.of(1), null });
+		invalid.put("photoIds", new Object[] { List.of(Long.MAX_VALUE), List.of(1, 2, 3, 4, 5, 6), null });
 		invalid.put("overallScore", new Object[] { new BigDecimal("0.9"), new BigDecimal("5.1"), null });
 		invalid.put("favorite", new Object[] { null });
 		invalid.put("feedback", new Object[] { "あ".repeat(501) });
@@ -598,6 +765,35 @@ class SaunaRecordControllerTest {
 	}
 
 	// ---- 補助 ----
+
+	/** complete 済みの写真の行（S3 のオブジェクトは置かない。DB だけで決まる動きの確認用） */
+	private SaunaPhoto uploadedPhoto(User owner) {
+		SaunaPhoto photo = pendingPhoto(owner);
+		photo.markUploaded(1234);
+		return photoRepository.saveAndFlush(photo);
+	}
+
+	private SaunaPhoto pendingPhoto(User owner) {
+		return photoRepository.saveAndFlush(new SaunaPhoto(owner.getId(),
+				"users/" + owner.getId() + "/photos/" + UUID.randomUUID() + ".jpg", "image/jpeg", 1234));
+	}
+
+	private long createWithPhotos(SaunaPhoto... photos) throws Exception {
+		Map<String, Object> body = validBody();
+		body.put("photoIds", Arrays.stream(photos).map(SaunaPhoto::getId).toList());
+		return createAndGetId(body, sub);
+	}
+
+	/** 記録に紐づいている写真の id（sort_order 順） */
+	private List<Long> photosOfRecord(long recordId) {
+		return photoRepository.findBySaunaRecordIdOrderBySortOrderAsc(recordId).stream().map(SaunaPhoto::getId).toList();
+	}
+
+	private short sortOrderOf(SaunaPhoto photo) {
+		SaunaPhoto saved = photoRepository.findById(photo.getId()).orElseThrow();
+		assertThat(saved.getStatus()).isEqualTo(PhotoStatus.UPLOADED);
+		return saved.getSortOrder();
+	}
 
 	private boolean favoriteOf(long id) {
 		return recordRepository.findById(id).orElseThrow().isFavorite();

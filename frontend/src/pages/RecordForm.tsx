@@ -5,8 +5,10 @@ import { ApiError } from '../api/client'
 import { createRecord, getRecord, updateRecord, type SaunaRecord, type SaunaRecordInput } from '../api/records'
 import { Button } from '../components/Button'
 import { FormAlert } from '../components/FormAlert'
-import { CameraIcon, CloseIcon, DropIcon, HeartIcon, LeafIcon, PlusIcon, StarIcon, ThermometerIcon } from '../components/icons'
+import { CloseIcon, DropIcon, HeartIcon, LeafIcon, StarIcon, ThermometerIcon } from '../components/icons'
 import { PageLayout } from '../components/PageLayout'
+import { PhotoPicker } from '../components/PhotoPicker'
+import { usePhotoUploads } from '../components/usePhotoUploads'
 import { RatingSlider } from '../components/RatingSlider'
 import { RecordNotFound } from '../components/RecordNotFound'
 import { TextArea } from '../components/TextArea'
@@ -15,7 +17,6 @@ import { todayInTokyo } from '../lib/date'
 
 const NAME_LIMIT = 100
 const FEEDBACK_LIMIT = 500
-const MAX_PHOTOS = 5
 
 type Errors = Partial<Record<keyof SaunaRecordInput, string>>
 
@@ -61,11 +62,11 @@ function validate(input: SaunaRecordInput): Errors {
 
 /**
  * サウナ記録の作成（/records/new）と編集（/records/{id}/edit）。
- * 写真の追加は 3章で作る。それまでは写真欄を表示だけする。
+ * 写真は選んだ時点で S3 へアップロードし、投稿・更新時に photoIds（表示順。先頭がサムネイル）を送る（docs/decisions.md #58）。
  */
 export default function RecordForm() {
   const { id: idParam } = useParams()
-  if (idParam === undefined) return <RecordFormBody initial={initialInput()} />
+  if (idParam === undefined) return <RecordFormBody initial={initialInput()} initialPhotos={[]} />
   return <EditRecordForm idParam={idParam} />
 }
 
@@ -81,7 +82,7 @@ function EditRecordForm({ idParam }: { idParam: string }) {
 
   if (id !== null && query.data) {
     // 読み込んだ内容をフォームの初期値にする（記録が変わったら作り直す）
-    return <RecordFormBody key={id} recordId={id} initial={inputOf(query.data)} />
+    return <RecordFormBody key={id} recordId={id} initial={inputOf(query.data)} initialPhotos={query.data.photos} />
   }
 
   const header = <FormHeader title="サウナ記録を編集" onClose={close} />
@@ -134,14 +135,22 @@ function FormHeader({ title, onClose }: { title: string; onClose: () => void }) 
   )
 }
 
+type BodyProps = {
+  recordId?: number
+  initial: SaunaRecordInput
+  /** 保存済みの写真（編集時）。url は署名付き */
+  initialPhotos: SaunaRecord['photos']
+}
+
 /** フォーム本体。recordId があれば編集（PUT）、なければ作成（POST） */
-function RecordFormBody({ recordId, initial }: { recordId?: number; initial: SaunaRecordInput }) {
+function RecordFormBody({ recordId, initial, initialPhotos }: BodyProps) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const isEdit = recordId !== undefined
   const [input, setInput] = useState<SaunaRecordInput>(initial)
   const [errors, setErrors] = useState<Errors>({})
   const close = useClose(isEdit ? `/records/${recordId}` : '/records')
+  const photos = usePhotoUploads(initialPhotos)
 
   const save = useMutation({
     mutationFn: (body: SaunaRecordInput) => (isEdit ? updateRecord(recordId, body) : createRecord(body)),
@@ -165,7 +174,9 @@ function RecordFormBody({ recordId, initial }: { recordId?: number; initial: Sau
     const found = validate(input)
     setErrors(found)
     if (Object.keys(found).length > 0) return
-    save.mutate(input)
+    // アップロード中は送信ボタンを押せない。失敗した写真は送らない
+    if (photos.uploading) return
+    save.mutate({ ...input, photoIds: photos.photoIds })
   }
 
   // 項目のエラーがない 400 や、400 以外のエラーはフォーム全体に表示する
@@ -202,7 +213,7 @@ function RecordFormBody({ recordId, initial }: { recordId?: number; initial: Sau
           error={errors.visitDay}
         />
 
-        <PhotoSlots error={errors.photoIds} />
+        <PhotoPicker photos={photos} error={errors.photoIds} />
 
         <div className="flex flex-col gap-5">
           <RatingSlider
@@ -260,40 +271,18 @@ function RecordFormBody({ recordId, initial }: { recordId?: number; initial: Sau
           error={errors.feedback}
         />
 
-        <Button type="submit" disabled={save.isPending}>
-          {isEdit ? (save.isPending ? '更新中…' : '更新する') : save.isPending ? '投稿中…' : '投稿する'}
+        <Button type="submit" disabled={save.isPending || photos.uploading}>
+          {photos.uploading
+            ? '写真をアップロード中…'
+            : isEdit
+              ? save.isPending
+                ? '更新中…'
+                : '更新する'
+              : save.isPending
+                ? '投稿中…'
+                : '投稿する'}
         </Button>
       </form>
     </PageLayout>
-  )
-}
-
-/** 写真欄。写真の追加は 3章で作るため、枠を表示するだけで押しても何も起きない */
-function PhotoSlots({ error }: { error?: string }) {
-  return (
-    <fieldset className="flex flex-col gap-2" aria-describedby="photo-note">
-      <legend className="mb-2 text-xs font-bold text-ink">写真（最大{MAX_PHOTOS}枚）</legend>
-      <div className="grid grid-cols-3 gap-2">
-        <div className="relative flex aspect-square flex-col items-center justify-center gap-1 rounded-field border border-dashed border-line bg-surface text-muted">
-          <span className="absolute top-1.5 left-1.5 rounded-full bg-primary px-2 py-0.5 text-[9px] font-bold text-white">サムネイル</span>
-          <CameraIcon className="size-5" />
-        </div>
-        {Array.from({ length: MAX_PHOTOS - 1 }, (_, i) => (
-          <button
-            key={i}
-            type="button"
-            disabled
-            aria-label="写真を追加（準備中）"
-            className="flex aspect-square cursor-not-allowed items-center justify-center rounded-field border border-dashed border-line text-muted/60"
-          >
-            <PlusIcon className="size-5" />
-          </button>
-        ))}
-      </div>
-      <p id="photo-note" className="text-[11px] leading-relaxed text-muted">
-        写真の追加は準備中です。1枚10MBまで／jpg・jpeg・png形式。1枚目がサムネイルになります。
-      </p>
-      {error && <p className="text-xs text-danger">{error}</p>}
-    </fieldset>
   )
 }

@@ -2,7 +2,7 @@
 
 ## 構成（まだないものは、作るときにこの名前で作る）
 - `src/pages/` 画面（1画面1ファイル。ファイル名は docs/screens.md の画面IDに合わせる）
-- `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う（`Button`・`FormAlert`（エラー）・`ConfirmDialog`（確認）・`RecordNotFound`・`PhotoPlaceholder` など）
+- `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う（`Button`・`FormAlert`（エラー）・`ConfirmDialog`（確認）・`RecordNotFound`・`PhotoPlaceholder`・`PhotoPicker`（写真欄。状態とアップロードは `usePhotoUploads`）など）
 - `src/api/` APIを呼ぶ関数。画面から `fetch` を直接呼ばず、`src/api/client.ts` の `apiFetch()` を通す（`fetchAuthSession()` のアクセストークンを `Authorization: Bearer` で付ける）
 - `src/auth/` Amplify（Cognito）関連。`RequireAuth`（認証が必要な画面のガード）、`GuestOnly`（ログイン前の画面。ログイン済みなら /records へ）、`ensureProfile()`、`requestPasswordReset()`（未登録のメールアドレスも成功扱い）、Cognito のエラーの日本語化（`errors.ts`）
 - `src/lib/` 画面に依存しない関数（`date.ts`: 日本時間の今日 `todayInTokyo()`、日付の表示）

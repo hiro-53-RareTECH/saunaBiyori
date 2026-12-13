@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * 記録の作成・編集のリクエスト（docs/api.md の入力ルール）。
- * 未来日のチェックは「今日」が必要なので SaunaRecordService で行う。
+ * 未来日のチェックは「今日」が必要なので SaunaRecordService で、写真のチェックは DB が必要なので PhotoService で行う。
  */
 public record SaunaRecordRequest(
 		@NotBlank(message = "施設名を入力してください")
@@ -22,10 +22,10 @@ public record SaunaRecordRequest(
 		@NotNull(message = "訪問日を入力してください")
 		LocalDate visitDay,
 
-		// 写真は 3章で作る。それまでは空の配列だけを受け付ける（docs/decisions.md #50）
+		// 表示順（先頭がサムネイル）。自分の UPLOADED の写真かどうかは PhotoService.attachToRecord で確認する
 		@NotNull(message = "写真の指定が正しくありません")
-		@Size(max = 0, message = "写真の追加は準備中です")
-		List<Long> photoIds,
+		@Size(max = 5, message = "写真は5枚まで選べます")
+		List<@NotNull(message = "写真の指定が正しくありません") Long> photoIds,
 
 		@NotNull(message = "サウナ室の評価を入力してください")
 		@DecimalMin(value = "1.0", message = "評価は1.0〜5.0で入力してください")

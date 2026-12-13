@@ -1,5 +1,6 @@
 package com.saunabiyori.record;
 
+import com.saunabiyori.photo.PhotoUrl;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -9,7 +10,7 @@ public record SaunaRecordResponse(
 		Long id,
 		String saunaName,
 		LocalDate visitDay,
-		List<Photo> photos,
+		List<PhotoUrl> photos,
 		BigDecimal saunaRoom,
 		BigDecimal coldBath,
 		BigDecimal relaxationArea,
@@ -17,12 +18,8 @@ public record SaunaRecordResponse(
 		boolean favorite,
 		String feedback) {
 
-	public record Photo(Long id, String url) {
-	}
-
-	/** 写真は 3章で作る。それまでは常に空の配列。 */
-	static SaunaRecordResponse of(SaunaRecord record) {
-		return new SaunaRecordResponse(record.getId(), record.getSaunaName(), record.getVisitDay(), List.of(),
+	static SaunaRecordResponse of(SaunaRecord record, List<PhotoUrl> photos) {
+		return new SaunaRecordResponse(record.getId(), record.getSaunaName(), record.getVisitDay(), photos,
 				record.getSaunaRoom(), record.getColdBath(), record.getRelaxationArea(), record.getOverallScore(),
 				record.isFavorite(), record.getFeedback());
 	}
