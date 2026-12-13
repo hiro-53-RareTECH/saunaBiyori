@@ -75,6 +75,9 @@ services:
       # Spring からはコンテナ名、署名付きURLはブラウザから届く localhost で作る
       S3_ENDPOINT: http://s3:9000
       S3_PUBLIC_ENDPOINT: http://localhost:9000
+      # 使われなかった写真の定期削除。ローカルでは確かめやすいように 1分ごと・作成から10分（本番の既定は 24時間ごと・24時間）
+      PHOTO_CLEANUP_INTERVAL: ${PHOTO_CLEANUP_INTERVAL:-PT1M}
+      PHOTO_CLEANUP_RETENTION: ${PHOTO_CLEANUP_RETENTION:-PT10M}
       USER_POOL_ID: ${USER_POOL_ID:-}
       USER_POOL_CLIENT_ID: ${USER_POOL_CLIENT_ID:-}
     ports:

@@ -126,12 +126,21 @@ public class PhotoService {
 				.filter(photo -> !keep.contains(photo.getId()))
 				.toList();
 		photoRepository.deleteAll(removed);
-		storageService.deleteAfterCommit(removed.stream().map(SaunaPhoto::getS3Key).toList());
+		storageService.deleteAfterCommit(removed.stream().map(SaunaPhoto::getS3Key).toList(),
+				"記録 id=" + recordId + " の編集で外した写真");
 
 		for (int i = 0; i < photos.size(); i++) {
 			photos.get(i).attachTo(recordId, i);
 		}
 		photoRepository.flush();
+	}
+
+	/** 記録の写真の S3 キー（記録の削除で、行が CASCADE で消える前に取っておく）。記録は自分のものか確認済みのものを渡す。 */
+	@Transactional(readOnly = true)
+	public List<String> s3KeysOf(Long recordId) {
+		return photoRepository.findBySaunaRecordIdOrderBySortOrderAsc(recordId).stream()
+				.map(SaunaPhoto::getS3Key)
+				.toList();
 	}
 
 	/** 記録の写真を表示順で、表示用の署名付きURLを付けて返す。記録は呼び出し側で自分のものか確認済みのものを渡す。 */

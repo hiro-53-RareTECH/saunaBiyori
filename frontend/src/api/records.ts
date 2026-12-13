@@ -48,7 +48,7 @@ export function updateRecord(id: number, input: SaunaRecordInput): Promise<Sauna
   })
 }
 
-/** 削除（204）。写真の S3 オブジェクトの削除は roadmap 3章の最後の項目で API 側に足す */
+/** 削除（204）。写真の S3 オブジェクトは API 側でコミット後に削除する（docs/decisions.md #60） */
 export function deleteRecord(id: number): Promise<void> {
   return apiFetch<void>(`/api/sauna-records/${id}`, { method: 'DELETE' })
 }

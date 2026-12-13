@@ -6,6 +6,7 @@ import com.saunabiyori.common.NotFoundException;
 import com.saunabiyori.photo.PhotoService;
 import com.saunabiyori.photo.SaunaPhoto;
 import com.saunabiyori.profile.User;
+import com.saunabiyori.storage.StorageService;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
@@ -25,14 +26,16 @@ public class SaunaRecordService {
 	private final SaunaRecordRepository recordRepository;
 	private final CurrentUserResolver currentUserResolver;
 	private final PhotoService photoService;
+	private final StorageService storageService;
 	/** 日本時間（common/ClockConfig）。未来日の判定に使う */
 	private final Clock clock;
 
 	public SaunaRecordService(SaunaRecordRepository recordRepository, CurrentUserResolver currentUserResolver,
-			PhotoService photoService, Clock clock) {
+			PhotoService photoService, StorageService storageService, Clock clock) {
 		this.recordRepository = recordRepository;
 		this.currentUserResolver = currentUserResolver;
 		this.photoService = photoService;
+		this.storageService = storageService;
 		this.clock = clock;
 	}
 
@@ -70,13 +73,16 @@ public class SaunaRecordService {
 	}
 
 	/**
-	 * 削除。写真の行は ON DELETE CASCADE で消える。
-	 * S3 のオブジェクトの削除は roadmap 3章の「削除時の S3 オブジェクト削除」で、DB の削除が成功した後に行う。
+	 * 削除。写真の行は ON DELETE CASCADE で消えるので、S3 のキーを先に取っておき、コミット後に S3 から削除する。
+	 * S3 の削除に失敗しても 204（ERROR ログに記録 id とキーを出し、孤立ファイルとして残る。docs/decisions.md #60）。
 	 */
 	@Transactional
 	public void delete(Jwt jwt, Long id) {
 		User user = currentUserResolver.require(jwt);
-		recordRepository.delete(findOwn(id, user));
+		SaunaRecord record = findOwn(id, user);
+		List<String> photoKeys = photoService.s3KeysOf(record.getId());
+		recordRepository.delete(record);
+		storageService.deleteAfterCommit(photoKeys, "記録 id=" + record.getId() + " の削除");
 	}
 
 	/** お気に入りの登録・解除。何度呼んでも同じ結果になる（docs/decisions.md #9）。他人の記録・存在しない記録は 404。 */

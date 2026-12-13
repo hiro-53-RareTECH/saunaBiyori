@@ -51,3 +51,10 @@ app:
     # ローカル（compose の s3）用のキー。本番では設定せず、タスクロールの認証情報を使う
     access-key: ${S3_ACCESS_KEY:}
     secret-key: ${S3_SECRET_KEY:}
+  # 使われなかった写真（PENDING のまま・記録に紐づかないまま retention が過ぎたもの）の定期削除（photo/PhotoCleanupService）
+  # 期間は ISO-8601（PT24H = 24時間）。ローカルは compose.yaml で短くしている
+  photo-cleanup:
+    enabled: ${PHOTO_CLEANUP_ENABLED:true}
+    interval: ${PHOTO_CLEANUP_INTERVAL:PT24H}
+    initial-delay: ${PHOTO_CLEANUP_INITIAL_DELAY:PT1M}
+    retention: ${PHOTO_CLEANUP_RETENTION:PT24H}
