@@ -11,6 +11,12 @@ spring:
       ddl-auto: validate
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Cognito ユーザープールの発行者。JwtDecoder は auth/SecurityConfig で作る（起動時に通信しない）
+          issuer-uri: https://cognito-idp.${AWS_REGION:ap-northeast-1}.amazonaws.com/${USER_POOL_ID:}
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
@@ -32,8 +38,11 @@ management:
       probes:
         enabled: true
 
-# S3（ローカルは compose の s3 サービス。本番では endpoint を設定せず AWS の標準エンドポイントを使う）
 app:
+  # アクセストークンの client_id と一致するか確認する（未設定ならすべてのトークンが 401）
+  cognito:
+    client-id: ${USER_POOL_CLIENT_ID:}
+  # S3（ローカルは compose の s3 サービス。本番では endpoint を設定せず AWS の標準エンドポイントを使う）
   s3:
     region: ${S3_REGION:ap-northeast-1}
     bucket: ${S3_BUCKET:sauna-photos}

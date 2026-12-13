@@ -42,6 +42,11 @@
 | 36 | アクセストークン・ID トークンの有効期限は30分、リフレッシュトークンは30日 | #12 の範囲（15〜60分）の中間。Amplify がリフレッシュトークンで自動更新するので、短くしても再ログインは増えない |
 | 37 | アプリクライアントは SRP（とリフレッシュトークン）だけを許可し、OAuth（Hosted UI）は無効。存在しないユーザーのエラーは隠す（PreventUserExistenceErrors） | 画面は React の独自画面で、Amplify の SRP を使う。CDK の既定では OAuth と仮のコールバック URL が有効になるため明示的に止める。ログイン時にメールアドレスの登録有無を推測させない |
 | 38 | dev の確認メールは Cognito の既定の送信機能を使う（SES は使わない） | 1日50通の上限があるが、dev には十分。本番で足りなくなったら SES に切り替える |
+| 39 | Spring が返す 401（トークンなし・無効）・403 も `{message}` の JSON（AuthenticationEntryPoint・AccessDeniedHandler） | エラーの形を API 全体でそろえ、画面側の処理を1つにする |
+| 40 | `JwtDecoder` は issuer-uri からの自動設定ではなく JWKS の URL（`{issuer}/.well-known/jwks.json`）から作り、発行者・token_use・client_id の検証を足す | 自動設定は起動時に issuer へ通信するため、`.env` なし（#28）やネットワークなしのテストで起動できない。JWKS は最初の検証時に取得する |
+| 41 | users に行がないとき、GET /api/profile は 404、それ以外の /api は 403（`CurrentUserResolver.require`） | プロフィール作成前に記録などを作らせない。404 にすると「記録がない」と区別できないため 403 にする |
+| 42 | GET /api/profile の profileImageUrl は、画像機能（4章）までは常に null | 1章では画像を扱わない。レスポンスの形は先に docs/api.md に合わせておく |
+| 43 | DB の状態に依存する API のテストは `@SpringBootTest` ＋ MockMvc ＋ `jwt()` ＋ `@Transactional`（sauna_test）。token_use・client_id は検証ロジックの単体テスト | `@WebMvcTest` で Service をモックすると、409・他人のデータなど DB の状態による動きを確かめられない。`jwt()` は JwtDecoder を通らない |
 
 ## docs と実装の食い違い（どちらに合わせたか）
 
@@ -53,5 +58,5 @@
 | 0章 | README の `cd sauna-app` | 実際のディレクトリ名 | `cd saunaBiyori` に修正 |
 | 0章 | roadmap は ESLint だが、Vite のテンプレートは oxlint | docs（ESLint） | oxlint を外して ESLint を入れた |
 | 0章 | docs/architecture.md の nginx のキャッシュ設定は未実装 | docs のまま | 0章は try_files と /healthz だけ。キャッシュは roadmap 5章 |
-| 0章 | docs/api.md のエラーの形 `{message, errors}` は未実装 | docs のまま | roadmap 1章に項目を追加 |
+| 0章 | docs/api.md のエラーの形 `{message, errors}` は未実装 | docs のまま | roadmap 1章に項目を追加。1章で実装した |
 | 0章 | docs/er.md と V1__init.sql | 一致（食い違いなし） | psql の `\d` で確認 |

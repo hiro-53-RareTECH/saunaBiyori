@@ -17,9 +17,10 @@
 ## 1. 認証
 - [x] infra: dev 用の Cognito ユーザープールだけ先に作る（AuthStack。deploy は人間が行い、出力の ID を `.env` に記入）
 - [ ] frontend: Amplify の設定、Start / Login / SignUp / SignUpConfirm、RequireAuth
-- [ ] backend: JWT 検証（SecurityConfig、JwtDecoder）、CurrentUserResolver
-- [ ] backend: 共通のエラーレスポンス（`common/` の `@RestControllerAdvice`。docs/api.md の `{message, errors}` の形。0章の時点では Spring の既定の形）
-- [ ] POST・GET /api/profile と ensureProfile()
+- [x] backend: JWT 検証（SecurityConfig、JwtDecoder）、CurrentUserResolver
+- [x] backend: 共通のエラーレスポンス（`common/` の `@RestControllerAdvice`。docs/api.md の `{message, errors}` の形。0章の時点では Spring の既定の形）
+- [x] POST・GET /api/profile（backend）
+- [ ] frontend: ensureProfile()（GET /api/profile が 404 なら POST）
 - [ ] PasswordReset / NewPassword / PasswordChanged
 
 ## 2. サウナ記録（写真なし）

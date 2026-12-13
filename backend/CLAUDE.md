@@ -12,16 +12,17 @@
 - `updated_at` はPostgreSQLで自動更新されないので、JPAの `@UpdateTimestamp` で更新する
 - Controllerは薄く。処理はServiceに書き、`@Transactional` はServiceに付ける
 - リクエストはDTO（record）で受け取り、`@Valid` で入力チェックする。Entityを直接返さない
-- ログイン中のユーザーは `@AuthenticationPrincipal Jwt jwt` → `CurrentUserResolver` で取得する
+- ログイン中のユーザーは `@AuthenticationPrincipal Jwt jwt` → `CurrentUserResolver.require(jwt)` で取得する（users に行がなければ 403）。`find(jwt)` は /api/profile 用
 - 記録・写真の検索は必ず `findByIdAndUserId` のように user_id で絞る。見つからなければ404（403にしない）
 - 並び替えは決めた値（new/old/rating/favorite）だけを受け付ける。最後に id で並べて順番を確定させる
-- エラーレスポンスは `{ "message": "...", "errors": { "項目名": "メッセージ" } }`。まだ未実装で Spring の既定の形なので、`common/` で作る（roadmap 1章）
+- エラーレスポンスは `{ "message": "...", "errors": { "項目名": "メッセージ" } }`（errors は入力エラーのときだけ）。`common/` の `ApiException` の子（`NotFoundException` など）を投げれば `GlobalExceptionHandler` がこの形で返す。401・403 は Security のフィルターで起きるので `auth/JsonSecurityErrorHandler` が返す
 - S3のキーはサーバーで決める（`users/{userId}/photos/{UUID}.{ext}`）。クライアントから受け取ったキーは、自分のプレフィックスか確認してから使う
 - 記録や写真を削除したら、S3のオブジェクトも削除する（DBの削除が成功した後に）
 - S3 は `S3_ENDPOINT`（Spring から）と `S3_PUBLIC_ENDPOINT`（署名付きURL用）を分けて使い、パス形式（`forcePathStyle`）でアクセスする。本番ではどちらも未設定で AWS の標準のエンドポイント（docs/dev-environment.md）
 
 ## JWT検証
-- `spring.security.oauth2.resourceserver.jwt.issuer-uri` にユーザープールのURL（環境変数 `USER_POOL_ID` から組み立てる）
+- `spring.security.oauth2.resourceserver.jwt.issuer-uri` にユーザープールのURL（環境変数 `USER_POOL_ID` から組み立てる）。`app.cognito.client-id` は `USER_POOL_CLIENT_ID`
+- `JwtDecoder` は issuer-uri からの自動設定ではなく JWKS の URL から作る。起動時に Cognito へ通信しないので、`.env` なしでも起動し、テストもネットワークなしで動く（docs/decisions.md #40）
 - 標準の検証に加えて `token_use == "access"` と `client_id` の一致を確認する（`JwtDecoder` のBean）
 - CSRFは無効、セッションは `STATELESS`
 - `/actuator/health` は認証なしで公開する（ALB のヘルスチェック用。`/api` の外に置く）
@@ -42,5 +43,7 @@
 ## テスト
 - DB を使うテストは `@ActiveProfiles("test")` を付け、compose の db のテスト用DB `sauna_test` に接続する（接続先は `TEST_DB_URL`）。Testcontainers・H2 は使わない
 - sauna_test のデータはテストの間で消えない。作ったデータは `@Transactional` などで片付ける
-- Controllerのテストは `@WebMvcTest` ＋ `jwt()`（spring-security-test）で認証済みリクエストを作る
+- 認証済みリクエストは `jwt()`（spring-security-test）で作る。sub は UUID にする（`jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))`）
+- DB の状態に依存する API のテストは `@SpringBootTest` ＋ `@AutoConfigureMockMvc` ＋ `jwt()` ＋ `@Transactional`（sauna_test）。DB を使わないテスト（入力チェックだけなど）は `@WebMvcTest` でもよい
+- `jwt()` は `JwtDecoder` を通らないので、token_use・client_id の確認は `CognitoAccessTokenValidatorTest`（検証ロジックの単体テスト）で行う
 - 「他人の記録にアクセスすると404」のテストを機能ごとに必ず書く
