@@ -9,8 +9,8 @@ CDK（TypeScript）のプロジェクト。今あるのは `AuthStack` だけ（
 
 ## スタック
 - `NetworkStack` VPC、NAT Gateway、S3ゲートウェイ型エンドポイント、VPC Flow Logs
-- `AuthStack` Cognito ユーザープール、アプリクライアント（クライアントシークレットなし、SRP のみ、OAuth なし）。出力 `UserPoolId`・`UserPoolClientId` を `.env` に記入する
-- `DataStack` RDS for PostgreSQL、Secrets Manager（自動ローテーション）、写真用S3バケット
+- `AuthStack` Cognito ユーザープール、アプリクライアント（クライアントシークレットなし、SRP のみ、OAuth なし）。出力 `UserPoolId`・`UserPoolClientId` を `.env` に記入する。メールアドレス変更は確認まで元のアドレスを保つ（`keepOriginal`。マイページが前提にしている。docs/decisions.md #63）
+- `DataStack` RDS for PostgreSQL、Secrets Manager（自動ローテーション）、写真用S3バケット（プロフィール画像も同じバケットの `users/{id}/profile/`）
 - `AppStack` ECR、ECSクラスター、サービス2つ（nginx・Spring）、ALB、ACM、WAF、Route 53 レコード
 
 環境は `dev` と `prod`。`-c env=dev` で切り替える。

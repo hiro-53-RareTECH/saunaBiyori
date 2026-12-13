@@ -16,7 +16,7 @@
 - 記録・写真の検索は必ず `findByIdAndUserId` のように user_id で絞る。見つからなければ404（403にしない）
 - 並び替えは決めた値（new/old/rating/favorite）だけを受け付ける。最後に id で並べて順番を確定させる
 - エラーレスポンスは `{ "message": "...", "errors": { "項目名": "メッセージ" } }`（errors は入力エラーのときだけ）。`common/` の `ApiException` の子（`NotFoundException` など。項目のエラーは `BadRequestException(項目名, メッセージ)`）を投げれば `GlobalExceptionHandler` がこの形で返す。401・403 は Security のフィルターで起きるので `auth/JsonSecurityErrorHandler` が返す
-- S3のキーはサーバーで決める（`users/{userId}/photos/{UUID}.{ext}`）。クライアントから受け取ったキーは、自分のプレフィックスか確認してから使う
+- S3のキーはサーバーで決める（写真 `users/{userId}/photos/{UUID}.{ext}`、プロフィール画像 `users/{userId}/profile/{UUID}.{ext}`）。クライアントから受け取ったキーは、プレフィックスだけでなく形全体を確認してから使う（`../` 対策。docs/decisions.md #62）
 - 記録や写真を削除したら、S3のオブジェクトも削除する（`deleteAfterCommit` で DB のコミット後に。失敗は ERROR ログだけで API はエラーにしない）
 - アップロードされたファイルのサイズ・Content-Type は、ブラウザの申告ではなく S3 の `head` で確かめる（Content-Length は署名しないため。docs/decisions.md #57・#61）
 - S3 は `S3_ENDPOINT`（Spring から）と `S3_PUBLIC_ENDPOINT`（署名付きURL用）を分けて使い、パス形式（`forcePathStyle`）でアクセスする。本番ではどちらも未設定で AWS の標準のエンドポイント（docs/dev-environment.md）
