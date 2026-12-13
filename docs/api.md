@@ -1,7 +1,8 @@
 # API仕様
 
 - 認証関係（ログイン・新規登録・パスワード）は ReactからCognitoを直接呼ぶ（Amplify `aws-amplify/auth`）
-- `/api/**` はすべて `Authorization: Bearer <Cognitoのアクセストークン>` が必要。無効なら 401（本番では ALB が、ローカルでは Spring が返す）
+- `/api/**` はすべて `Authorization: Bearer <Cognitoのアクセストークン>` が必要。無効なら 401（本番では ALB が、ローカルでは Spring が返す）。Spring が返す 401 も `{message}` の JSON
+- users に行がない（プロフィール未作成の）ユーザーは、`/api/profile`（GET は 404、POST で作成）以外の API で 403
 - 画面（nginx）と API（Spring）は ALB で同じドメインになるので、API に CORS の設定は不要
 - エラーの形: `{ "message": "...", "errors": { "項目名": "メッセージ" } }`
 - 日付は `YYYY-MM-DD`、日時は ISO 8601（タイムゾーン付き）
@@ -25,8 +26,8 @@
 
 | 処理 | メソッド・URL | リクエスト | レスポンス | 備考 |
 |---|---|---|---|---|
-| 作成 | POST /api/profile | {username} | 201 {id, username, profileImageUrl, totalCount}<br>409 作成済み | トークンの sub を cognito_sub に保存。username は Cognito の preferred_username |
-| 取得 | GET /api/profile | | 200 {id, username, profileImageUrl, totalCount}<br>404 未作成 | email は返さない（画面は fetchUserAttributes で取得） |
+| 作成 | POST /api/profile | {username} | 201 {id, username, profileImageUrl, totalCount}<br>400<br>409 作成済み | トークンの sub を cognito_sub に保存。username は Cognito の preferred_username。1〜50文字（空白だけは不可） |
+| 取得 | GET /api/profile | | 200 {id, username, profileImageUrl, totalCount}<br>404 未作成 | email は返さない（画面は fetchUserAttributes で取得）。profileImageUrl は画像機能（4章）までは常に null。totalCount は sauna_records の件数 |
 | 編集 | PUT /api/profile | {username} | 200 {id, username, profileImageUrl}<br>400 | username は1〜50文字 |
 | 画像アップロードURL発行 | POST /api/profile/image/upload-url | {contentType, size} | 200 {key, uploadUrl} | image/jpeg・image/png、5MBまで。uploadUrl は5分有効 |
 | 画像設定 | PUT /api/profile/image | {key} | 200 {profileImageUrl}<br>400 | key が `users/{自分のid}/profile/` で始まるか、S3に存在するか、サイズを確認。古い画像は削除 |
