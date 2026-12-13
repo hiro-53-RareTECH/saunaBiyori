@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, fetchUserAttributes, getCurrentUser, signOut } from 'aws-amplify/auth'
+import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Profile } from '../api/profile'
 import { renderRoute } from '../test/renderRoute'
@@ -52,8 +53,9 @@ describe('MyPage', () => {
     const total = screen.getByRole('region', { name: '総記録数' })
     expect(within(total).getByText('24')).toBeInTheDocument()
     expect(within(total).getByText('これまでのサ活記録')).toBeInTheDocument()
-    // 4-2・4-3 の機能は表示だけ
-    expect(screen.getByRole('button', { name: '画像を設定' })).toBeDisabled()
+    // 画像がなければ削除ボタンは出さない。4-3 の機能は表示だけ
+    expect(screen.getByRole('button', { name: '画像を変更' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: '画像を削除' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'パスワードを変更する' })).toBeDisabled()
   })
 
@@ -137,5 +139,112 @@ describe('MyPage', () => {
     await userEvent.click(screen.getByRole('link', { name: '戻る' }))
 
     expect(router.state.location.pathname).toBe('/records')
+  })
+
+  describe('プロフィール画像', () => {
+    const imageUrl = 'http://s3.test/users/1/profile/a.jpg?X-Amz-Signature=x'
+
+    /** プロフィール画像の API と S3 の代わり。S3 への PUT は resolveS3 を呼ぶまで終わらない */
+    function imageServer(initial: Profile) {
+      let profile = initial
+      let resolveS3: () => void = () => {}
+      fetchMock.mockImplementation(async (url, init) => {
+        const method = init?.method ?? 'GET'
+        if (url === '/api/profile' && method === 'GET') return json(profile)
+        if (url === '/api/profile/image/upload-url') {
+          return json({ key: 'users/1/profile/a.jpg', uploadUrl: 'http://s3.test/upload' })
+        }
+        if (url === 'http://s3.test/upload') {
+          await new Promise<void>((resolve) => (resolveS3 = resolve))
+          return new Response(null, { status: 200 })
+        }
+        if (url === '/api/profile/image' && method === 'PUT') {
+          profile = { ...profile, profileImageUrl: imageUrl }
+          return json({ profileImageUrl: imageUrl })
+        }
+        if (url === '/api/profile/image' && method === 'DELETE') {
+          profile = { ...profile, profileImageUrl: null }
+          return new Response(null, { status: 204 })
+        }
+        return json({ message: 'not found' }, 404)
+      })
+      return { finishS3: () => act(() => resolveS3()) }
+    }
+
+    function file(name: string, type: string, size: number) {
+      const f = new File(['x'], name, { type })
+      Object.defineProperty(f, 'size', { value: size })
+      return f
+    }
+
+    function calledUrls() {
+      return fetchMock.mock.calls.map(([url]) => url)
+    }
+
+    it('選んだらすぐアップロードして設定し、アップロード中は進行中の表示を出して保存を押せない', async () => {
+      const server = imageServer(taro)
+      renderRoute('/mypage')
+      await screen.findByLabelText('ユーザー名')
+
+      await userEvent.upload(screen.getByTestId('profile-image-input'), file('a.jpg', 'image/jpeg', 1000))
+
+      expect(await screen.findByText('アップロード中')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'プロフィールを保存' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'プロフィール画像を変更' })).toHaveAttribute('aria-busy', 'true')
+
+      await server.finishS3()
+
+      expect(await screen.findByRole('img', { name: 'プロフィール画像' })).toHaveAttribute('src', imageUrl)
+      expect(screen.queryByText('アップロード中')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'プロフィールを保存' })).toBeEnabled()
+      const setCall = fetchMock.mock.calls.find(([url, init]) => url === '/api/profile/image' && init?.method === 'PUT')
+      expect(JSON.parse(setCall![1]!.body as string)).toEqual({ key: 'users/1/profile/a.jpg' })
+      // S3 への PUT は Authorization を付けない
+      const s3Call = fetchMock.mock.calls.find(([url]) => url === 'http://s3.test/upload')
+      expect(s3Call![1]!.headers).toEqual({ 'Content-Type': 'image/jpeg' })
+    })
+
+    it.each([
+      ['jpg・png 以外', file('a.gif', 'image/gif', 1000), 'jpg・png形式の画像を選んでください'],
+      ['5MB 超', file('big.png', 'image/png', 6 * 1024 * 1024), '5MB以下の画像を選んでください'],
+    ])('%sは画面で止めて送らない', async (_, f, message) => {
+      imageServer(taro)
+      renderRoute('/mypage')
+      await screen.findByLabelText('ユーザー名')
+
+      // accept で選べないファイルも、ドラッグなどで渡されうるので確認する
+      await userEvent.upload(screen.getByTestId('profile-image-input'), f, { applyAccept: false })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(message)
+      expect(calledUrls()).not.toContain('/api/profile/image/upload-url')
+    })
+
+    it('確認ダイアログで削除すると頭文字の表示に戻る', async () => {
+      imageServer({ ...taro, profileImageUrl: imageUrl })
+      renderRoute('/mypage')
+      expect(await screen.findByRole('img', { name: 'プロフィール画像' })).toBeInTheDocument()
+
+      await userEvent.click(screen.getByRole('button', { name: '画像を削除' }))
+      expect(calledUrls().filter((u) => u === '/api/profile/image')).toHaveLength(0)
+      await userEvent.click(screen.getByRole('button', { name: 'OK' }))
+
+      expect(await screen.findByText('サ', { selector: 'div' })).toBeInTheDocument()
+      expect(screen.queryByRole('img', { name: 'プロフィール画像' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '画像を削除' })).not.toBeInTheDocument()
+    })
+
+    it('設定に失敗したらエラーを表示する', async () => {
+      fetchMock.mockImplementation(async (url) => {
+        if (url === '/api/profile') return json(taro)
+        return json({ message: 'error' }, 500)
+      })
+      renderRoute('/mypage')
+      await screen.findByLabelText('ユーザー名')
+
+      await userEvent.upload(screen.getByTestId('profile-image-input'), file('a.png', 'image/png', 1000))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('画像を設定できませんでした')
+      expect(screen.getByText('サ', { selector: 'div' })).toBeInTheDocument()
+    })
   })
 })
