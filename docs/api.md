@@ -45,7 +45,7 @@
 | 一覧 | GET /api/sauna-records?sort=new&page=1 | sort: new／old／rating／favorite（既定 new）、page: 1始まり | 200 {records: [{id, saunaName, visitDay, thumbnailUrl, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback}], page, size, totalElements, totalPages} | 1ページ6件。thumbnailUrl は写真がなければ null。並び: new=visit_day desc, id desc／old=visit_day asc, id asc／rating=overall_score desc, id desc／favorite=favorite desc, visit_day desc, id desc。page が最後のページより大きいときは最後のページを返す（レスポンスの page は実際に返したページ）。0件なら page=1・totalPages=0。決めていない sort・page < 1 は 400 |
 | 取得 | GET /api/sauna-records/{id} | | 200 Record<br>404 | 他人の記録・存在しない記録は404 |
 | 作成 | POST /api/sauna-records | {saunaName, visitDay, photoIds, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback} | 201 Record<br>400 | 下の入力ルール参照 |
-| 編集 | PUT /api/sauna-records/{id} | 作成と同じ | 200 Record<br>400 / 404 | photoIds から外れた写真は DB と S3 から削除（写真機能（3章）までは photoIds は空の配列だけ。decisions #50） |
+| 編集 | PUT /api/sauna-records/{id} | 作成と同じ | 200 Record<br>400 / 404 | photoIds から外れた写真は DB と S3 から削除（S3 は DB のコミット後） |
 | 削除 | DELETE /api/sauna-records/{id} | | 204 / 404 | 写真の行は ON DELETE CASCADE。S3のオブジェクトはアプリで削除（3章で実装） |
 | お気に入り登録 | PUT /api/sauna-records/{id}/favorite | | 204 / 404 | 何度呼んでも同じ結果 |
 | お気に入り解除 | DELETE /api/sauna-records/{id}/favorite | | 204 / 404 | 同上 |
@@ -53,7 +53,7 @@
 入力ルール:
 - saunaName: 必須、1〜100文字
 - visitDay: 必須、未来日は不可
-- photoIds: 0〜5件。自分の写真で status=UPLOADED、かつ他の記録に紐づいていないもの（編集時はこの記録のものも可）。並び順がそのまま sort_order（0〜4）
+- photoIds: 0〜5件、重複・null は不可。自分の写真で status=UPLOADED、かつ他の記録に紐づいていないもの（編集時はこの記録のものも可）。並び順がそのまま sort_order（0〜4）。違反は 400（`errors.photoIds`）で、記録は作成・変更されない
 - saunaRoom / coldBath / relaxationArea / overallScore: 必須、1.0〜5.0、0.1刻み
 - favorite: 必須
 - feedback: 任意、500文字まで

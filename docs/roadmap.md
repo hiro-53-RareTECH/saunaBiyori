@@ -31,13 +31,13 @@
 
 ## 3. 写真
 写真なしで仮にしている箇所（コードは「3章」で検索できる。直したら decisions #50・#55 に「3章で解消」と追記する）:
-- backend: `SaunaRecordRequest`（photoIds は空の配列だけ）、`SaunaRecordResponse`（photos は常に空）、`SaunaRecordListResponse`（thumbnailUrl は常に null）、`SaunaRecordService` の update（外れた写真の削除）・delete（S3 の削除）
-- frontend: RecordForm の写真欄（「写真の追加は準備中」）、RecordList・RecordDetail の `PhotoPlaceholder`、`api/records.ts` のコメント
-- docs: api.md の編集・削除の備考（「写真機能（3章）までは…」「3章で実装」）
+- backend: `SaunaRecordListResponse`（thumbnailUrl は常に null）、`SaunaRecordService` の delete（S3 の削除）
+- frontend: RecordList・RecordDetail の `PhotoPlaceholder`、`api/records.ts` のコメント
+- docs: api.md の削除の備考（「3章で実装」）
 
 - [x] 署名付きURLの発行と完了確認（ローカルは compose の s3 サービス＝SeaweedFS。backend のみ。Content-Length は署名せず complete で確認、違反は削除して 400。テストは実物の s3。decisions #57）
-- [ ] 作成・編集画面の写真選択、並び替え、サムネイル
-- [ ] 一覧・閲覧での表示（署名付きURL）
+- [x] 作成・編集画面の写真選択、並び替え、サムネイル（photoIds の検証と sort_order、編集で外した写真は DB とコミット後に S3 から削除、Record の photos は署名付きURL、編集画面は既存の写真を表示。decisions #58）
+- [ ] 一覧・閲覧画面での表示と thumbnailUrl（N+1 にならないこと）
 - [ ] 削除時の S3 オブジェクト削除、使われなかった写真の定期削除
 
 ## 4. マイページ
