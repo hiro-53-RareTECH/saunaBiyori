@@ -17,12 +17,12 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 ## バージョン（変えるときは、下の場所とこの表を同時に更新する。イメージのタグに `latest` は使わない）
 | 対象 | バージョン | 固定している場所 |
 |---|---|---|
-| Java | 25（Temurin、LTS） | `backend/Dockerfile`、`build.gradle.kts` の toolchain |
+| Java | 25（Temurin、LTS） | `backend/Dockerfile`、`build.gradle.kts` の toolchain、`.github/workflows/ci.yml` |
 | Spring Boot / Gradle | 4.2.0 / 9.9.4 | `backend/build.gradle.kts`、`gradle-wrapper.properties` |
-| Node.js | 26（LTS） | `frontend/Dockerfile` |
+| Node.js | 26（LTS） | `frontend/Dockerfile`、`.github/workflows/ci.yml` |
 | TypeScript | 6.0 系（7 にしない。frontend/CLAUDE.md） | `frontend/package.json` |
 | React / Vite / Tailwind CSS | 19 / 8 / 4 | `frontend/package-lock.json` |
-| PostgreSQL | 18（RDS と同じメジャー） | `compose.yaml` |
+| PostgreSQL | 18（RDS と同じメジャー） | `compose.yaml`、`.github/workflows/ci.yml` |
 | nginx | 1.30（stable） | `frontend/Dockerfile`、`compose.yaml` |
 | S3 互換（ローカル）/ AWS CLI | SeaweedFS 4.57 / 2.43.7 | `compose.yaml` |
 | AWS CDK（aws-cdk-lib / CLI） | 2.279.0 / 2.1150.0（TypeScript 6.0 系、ホストの Node 22 以上） | `infra/package.json` |
