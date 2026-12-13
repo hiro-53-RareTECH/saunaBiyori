@@ -164,3 +164,147 @@ describe('RecordForm（作成）', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/records'))
   })
 })
+
+describe('RecordForm（編集）', () => {
+  const saved: SaunaRecord = {
+    id: 7,
+    saunaName: '森のサウナ湯屋',
+    visitDay: '2026-09-20',
+    photos: [],
+    saunaRoom: 4.5,
+    coldBath: 4.8,
+    relaxationArea: 4.3,
+    overallScore: 4.6,
+    favorite: true,
+    feedback: '薪ストーブの香りが最高',
+  }
+
+  function putBody() {
+    const call = fetchMock.mock.calls.find(([url, init]) => url === '/api/sauna-records/7' && init?.method === 'PUT')
+    return JSON.parse(call?.[1]?.body as string) as Record<string, unknown>
+  }
+
+  async function openEdit(path = '/records/7/edit') {
+    const result = renderRoute(path)
+    await screen.findByRole('heading', { name: 'サウナ記録を編集' })
+    await screen.findByDisplayValue('森のサウナ湯屋')
+    return result
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-12T15:30:00Z'))
+    vi.mocked(getCurrentUser).mockResolvedValue({ userId: 'sub-1', username: 'sub-1' })
+    vi.mocked(fetchAuthSession).mockResolvedValue({})
+    vi.stubGlobal('fetch', fetchMock)
+    fetchMock.mockReset()
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/sauna-records/7' && init?.method === 'PUT') {
+        return json(200, { ...saved, ...(JSON.parse(init.body as string) as object), id: 7 })
+      }
+      if (url === '/api/sauna-records/7') return json(200, saved)
+      return json(200, { records: [], page: 1, size: 6, totalElements: 0, totalPages: 0 })
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('保存されている内容を初期値にし、見出しは「サウナ記録を編集」、ボタンは「更新する」', async () => {
+    await openEdit()
+
+    expect(screen.getByLabelText('訪問日')).toHaveValue('2026-09-20')
+    expect(screen.getByRole('slider', { name: 'サウナ室評価' })).toHaveValue('4.5')
+    expect(screen.getByRole('slider', { name: '総合評価' })).toHaveValue('4.6')
+    expect(screen.getByRole('button', { name: 'お気に入りに登録' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('感想（最大500文字）')).toHaveValue('薪ストーブの香りが最高')
+    expect(screen.getByRole('button', { name: '更新する' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '投稿する' })).not.toBeInTheDocument()
+  })
+
+  it('更新すると PUT して /records/{id} へ移動し、新しい内容を表示する', async () => {
+    const { router } = await openEdit()
+
+    const name = screen.getByLabelText('サウナ施設名')
+    await userEvent.clear(name)
+    await userEvent.type(name, '湖畔のサウナ')
+    await userEvent.click(screen.getByRole('button', { name: 'お気に入りに登録' }))
+    await userEvent.clear(screen.getByLabelText('感想（最大500文字）'))
+    await userEvent.click(screen.getByRole('button', { name: '更新する' }))
+
+    expect(await screen.findByRole('heading', { name: '湖畔のサウナ' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/records/7')
+    expect(router.state.historyAction).toBe('REPLACE')
+    expect(putBody()).toEqual({
+      saunaName: '湖畔のサウナ',
+      visitDay: '2026-09-20',
+      photoIds: [],
+      saunaRoom: 4.5,
+      coldBath: 4.8,
+      relaxationArea: 4.3,
+      overallScore: 4.6,
+      favorite: false,
+      feedback: '',
+    })
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false)
+  })
+
+  it('API の入力エラー（400）を項目ごとに表示する', async () => {
+    await openEdit()
+    fetchMock.mockResolvedValueOnce(
+      json(400, { message: '入力内容に誤りがあります', errors: { saunaName: '施設名は100文字以内で入力してください' } }),
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: '更新する' }))
+
+    expect(await screen.findByText('施設名は100文字以内で入力してください')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'サウナ記録を編集' })).toBeInTheDocument()
+  })
+
+  it('画面でのチェックに引っかかれば送信しない', async () => {
+    await openEdit()
+
+    await userEvent.clear(screen.getByLabelText('サウナ施設名'))
+    await userEvent.click(screen.getByRole('button', { name: '更新する' }))
+
+    expect(await screen.findByText('施設名を入力してください')).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  it('他人の記録・存在しない記録（404）は「記録が見つかりません」', async () => {
+    fetchMock.mockResolvedValue(json(404, { message: '記録が見つかりません' }))
+    renderRoute('/records/99/edit')
+
+    expect(await screen.findByRole('heading', { name: '記録が見つかりません' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '更新する' })).not.toBeInTheDocument()
+  })
+
+  it('id が数字でなければ API を呼ばずに「記録が見つかりません」', async () => {
+    renderRoute('/records/abc/edit')
+
+    expect(await screen.findByRole('heading', { name: '記録が見つかりません' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/sauna-records/'))).toBe(false)
+  })
+
+  it('× で前の画面（一覧）に戻り、保存しない', async () => {
+    const { router } = renderRoute('/records')
+    await screen.findByRole('heading', { name: 'サウナ記録一覧' })
+    await router.navigate('/records/7/edit')
+    await screen.findByDisplayValue('森のサウナ湯屋')
+    await userEvent.type(screen.getByLabelText('サウナ施設名'), '（変更）')
+
+    await userEvent.click(screen.getByRole('button', { name: '閉じる' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/records'))
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PUT')).toBe(false)
+  })
+
+  it('戻る履歴がなければ × で /records/{id} へ移動する', async () => {
+    const { router } = await openEdit()
+
+    await userEvent.click(screen.getByRole('button', { name: '閉じる' }))
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/records/7'))
+  })
+})

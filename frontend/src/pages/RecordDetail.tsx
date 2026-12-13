@@ -1,23 +1,28 @@
-import { useQuery } from '@tanstack/react-query'
-import type { ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client'
-import { getRecord } from '../api/records'
+import { deleteRecord, getRecord } from '../api/records'
 import { BackButton } from '../components/BackButton'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormAlert } from '../components/FormAlert'
 import { DropIcon, HeartIcon, LeafIcon, PencilIcon, StarIcon, ThermometerIcon, TrashIcon } from '../components/icons'
 import { PageLayout } from '../components/PageLayout'
 import { PhotoPlaceholder } from '../components/PhotoPlaceholder'
+import { RecordNotFound } from '../components/RecordNotFound'
 import { formatVisitDay } from '../lib/date'
 
 /**
  * サウナ記録の閲覧（/records/{id}）。
- * 写真は 3章、編集・削除は 2章の編集・削除、お気に入りの切り替えは 2章のお気に入りで有効にする。
- * それまでは編集・削除ボタンを無効にし、ハートは保存されている状態を表示するだけにする。
+ * 写真は 3章、お気に入りの切り替えは 2章のお気に入りで有効にする。それまでハートは保存されている状態を表示するだけ。
+ * 削除は確認ダイアログの OK で行い、一覧へ履歴を置き換えて移動する（戻るで削除済みの記録を開かない）。
  */
 export default function RecordDetail() {
   const { id: idParam = '' } = useParams()
   const id = /^\d+$/.test(idParam) ? Number(idParam) : null
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const [confirming, setConfirming] = useState(false)
 
   const query = useQuery({
     queryKey: ['records', id],
@@ -25,15 +30,29 @@ export default function RecordDetail() {
     enabled: id !== null,
   })
 
+  const leaveDeleted = () => {
+    queryClient.removeQueries({ queryKey: ['records', id] })
+    void queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+    navigate('/records', { replace: true })
+  }
+  const remove = useMutation({
+    mutationFn: () => deleteRecord(id!),
+    onSuccess: leaveDeleted,
+    // 別のタブなどで削除済み（404）なら、削除できたのと同じく一覧へ
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 404) leaveDeleted()
+    },
+  })
+  const { reset: resetRemove } = remove
+  const cancelDelete = useCallback(() => {
+    setConfirming(false)
+    resetRemove()
+  }, [resetRemove])
+
   if (id === null || (query.error instanceof ApiError && query.error.status === 404)) {
     return (
       <PageLayout header={<BackButton to="/records" />}>
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 text-center">
-          <h1 className="text-xl">記録が見つかりません</h1>
-          <Link to="/records" className="text-sm font-bold text-primary-dark">
-            一覧へ戻る
-          </Link>
-        </div>
+        <RecordNotFound />
       </PageLayout>
     )
   }
@@ -102,26 +121,34 @@ export default function RecordDetail() {
           </section>
         )}
 
-        {/* 編集・削除は 2章の「編集と削除」で有効にする */}
         <div className="grid grid-cols-2 gap-3">
-          <button
-            type="button"
-            disabled
-            className="flex items-center justify-center gap-2 rounded-full border border-primary bg-surface py-3 text-sm font-bold text-primary-dark disabled:cursor-not-allowed disabled:opacity-50"
+          <Link
+            to={`/records/${record.id}/edit`}
+            className="flex items-center justify-center gap-2 rounded-full border border-primary bg-surface py-3 text-sm font-bold text-primary-dark hover:bg-primary-soft/40"
           >
             <PencilIcon />
             編集する
-          </button>
+          </Link>
           <button
             type="button"
-            disabled
-            className="flex items-center justify-center gap-2 rounded-full border border-danger bg-surface py-3 text-sm font-bold text-danger disabled:cursor-not-allowed disabled:opacity-50"
+            onClick={() => setConfirming(true)}
+            className="flex items-center justify-center gap-2 rounded-full border border-danger bg-surface py-3 text-sm font-bold text-danger hover:bg-danger-soft/40"
           >
             <TrashIcon />
             削除する
           </button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirming}
+        title="本当に削除しますか？"
+        description="この操作は取り消せません。サウナ記録が完全に削除されます。"
+        onConfirm={() => remove.mutate()}
+        onCancel={cancelDelete}
+        pending={remove.isPending}
+        error={remove.isError ? '削除できませんでした。時間をおいてもう一度お試しください' : undefined}
+      />
     </PageLayout>
   )
 }
