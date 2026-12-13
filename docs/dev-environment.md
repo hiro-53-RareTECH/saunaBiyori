@@ -60,8 +60,9 @@ compose.yaml の値には既定値（`${VAR:-既定値}`）を付けているの
 - **ファイル変更の検知**: Mac・Windows のマウントでは変更が伝わらないことがあるので、Vite は `server.watch.usePolling: true`
 - **Spring の再読み込み**: Spring Boot DevTools を入れ、コードを変えたら `docker compose restart backend`（またはコンテナ内で `./gradlew classes`）
 - **署名付きURLのホスト名**: Spring から S3 互換ストレージへは `http://s3:9000`（コンテナ間）だが、ブラウザは `s3` という名前を解決できない。署名付きURLは公開用のエンドポイント `http://localhost:9000` で作る（設定を `S3_ENDPOINT` と `S3_PUBLIC_ENDPOINT` に分ける）。署名にはホスト名が含まれるので、コンテナ内のポートもホストと同じ 9000 にしている
+- **テストの S3**: backend のテストはコンテナ内で動くので、署名付きURLも `http://s3:9000`（`TEST_S3_ENDPOINT`）で作り、テストから実際に PUT する。CI は services の SeaweedFS で 8333 番（decisions #57）
 - **AWS の認証情報は不要**: ローカルの S3 は SeaweedFS（キーはローカル専用のダミー値）。Cognito は dev 用ユーザープールを使う（ID は公開されても問題ない値なので `.env` に記入。シークレットは不要）
-- **CORS**: ブラウザから署名付きURLで PUT するため、バケットに CORS（`http://localhost:5173` と prod-like の `http://localhost:8081`、GET・PUT）を設定している。本番も CDK でバケットに CORS を設定するので、同じ仕組み
+- **CORS**: ブラウザから署名付きURLで PUT するため、バケットに CORS（`http://localhost:5173` と prod-like の `http://localhost:8081`、GET・PUT）を設定している。本番も CDK でバケットに CORS を設定するので、同じ仕組み。`docker/s3/cors.json` を変えたら `docker compose up -d s3-init` で設定し直す（オリジン・メソッドを増やすときはここと infra の両方を変える）
 - **ファイルの持ち主**: frontend・backend の dev コンテナは UID 1000 の一般ユーザーで動く（`npm install` で更新される package.json などが root の持ち物にならないように）。ホストの UID が 1000 でない Linux では、マウントしたディレクトリに書き込めないことがある
 - **root の空のフォルダ**: 匿名ボリュームのマウント先として、Docker がホストに `frontend/node_modules`・`backend/build`・`backend/.gradle` を空のまま（root の持ち物で）作る。中身はコンテナ内にあり、Git の対象外。消したいときは `docker compose down -v` のあと `sudo rm -rf` で
 - **node_modules が古いまま残る**: frontend の `node_modules` は匿名ボリュームなので、コンテナを作り直しても前の中身が残る（`up --build`・`--force-recreate`・`--renew-anon-volumes`（`-V`）でも残ることを Docker Compose v2.36 で確認）。package.json が変わったら `docker compose exec frontend npm ci`、または `docker compose rm -sfv frontend` → `docker compose up -d frontend`

@@ -2,7 +2,7 @@
 
 ## 構成（まだないものは、作るときにこの名前で作る）
 - `src/pages/` 画面（1画面1ファイル。ファイル名は docs/screens.md の画面IDに合わせる）
-- `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う（`Button`・`FormAlert`（エラー）・`ConfirmDialog`（確認）・`RecordNotFound`・`PhotoPlaceholder`・`PhotoPicker`（写真欄。状態とアップロードは `usePhotoUploads`）など）
+- `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う（`Button`・`FormAlert`（エラー）・`ConfirmDialog`（確認）・`RecordNotFound`・`PhotoPlaceholder`・`PhotoImage`（署名付きURLの画像。期限切れの取り直しは `useRefetchOnPhotoError`）・`PhotoPicker`（写真欄。状態とアップロードは `usePhotoUploads`）など）
 - `src/api/` APIを呼ぶ関数。画面から `fetch` を直接呼ばず、`src/api/client.ts` の `apiFetch()` を通す（`fetchAuthSession()` のアクセストークンを `Authorization: Bearer` で付ける）
 - `src/auth/` Amplify（Cognito）関連。`RequireAuth`（認証が必要な画面のガード）、`GuestOnly`（ログイン前の画面。ログイン済みなら /records へ）、`ensureProfile()`、`requestPasswordReset()`（未登録のメールアドレスも成功扱い）、Cognito のエラーの日本語化（`errors.ts`）
 - `src/lib/` 画面に依存しない関数（`date.ts`: 日本時間の今日 `todayInTokyo()`、日付の表示）
@@ -18,7 +18,7 @@
 - 入力チェックは画面でも行うが、最終的な判定はAPIの400レスポンス（`{errors: {項目名: メッセージ}}`）を項目ごとに表示する
 - `dangerouslySetInnerHTML` は使わない（感想などの入力値を表示するため。ESLint でもエラーにしている）
 - ログアウト時は TanStack Query のキャッシュを `queryClient.clear()` で消してから `/` へ移動する
-- 写真は docs/api.md の手順で、署名付きURLへブラウザから直接 PUT する（Authorization は付けない）
+- 写真は docs/api.md の手順で、署名付きURLへブラウザから直接 PUT する（Authorization は付けない。`apiFetch` を通さない）。S3 の画像は `PhotoImage` で表示する（プロフィール画像も同じ。docs/decisions.md #61）
 - スマホ幅（390px）を基準にデザインする。見た目は docs/screens/*.png に合わせる
 - スタイルは Tailwind CSS。色・フォント・角丸・影は `src/index.css` の `@theme` のトークンを使い、色コードを直接書かない。フォントは `@fontsource` で読み込む（CDN は使わない）
 - React Router は v8。`react-router` から import する（`react-router-dom` は使わない）
