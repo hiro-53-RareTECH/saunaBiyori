@@ -41,6 +41,18 @@ export function createRecord(input: SaunaRecordInput): Promise<SaunaRecord> {
   })
 }
 
+export function updateRecord(id: number, input: SaunaRecordInput): Promise<SaunaRecord> {
+  return apiFetch<SaunaRecord>(`/api/sauna-records/${id}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+/** 削除（204）。写真の S3 オブジェクトの削除は 3章で API 側に足す */
+export function deleteRecord(id: number): Promise<void> {
+  return apiFetch<void>(`/api/sauna-records/${id}`, { method: 'DELETE' })
+}
+
 /** 一覧の並び順（docs/api.md） */
 export const RECORD_SORT_KEYS = ['new', 'old', 'rating', 'favorite'] as const
 export type RecordSortKey = (typeof RECORD_SORT_KEYS)[number]

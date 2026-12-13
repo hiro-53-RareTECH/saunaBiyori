@@ -1,13 +1,14 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
-import { useLocation, useNavigate } from 'react-router'
+import { useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError } from '../api/client'
-import { createRecord, type SaunaRecordInput } from '../api/records'
+import { createRecord, getRecord, updateRecord, type SaunaRecord, type SaunaRecordInput } from '../api/records'
 import { Button } from '../components/Button'
 import { FormAlert } from '../components/FormAlert'
 import { CameraIcon, CloseIcon, DropIcon, HeartIcon, LeafIcon, PlusIcon, StarIcon, ThermometerIcon } from '../components/icons'
 import { PageLayout } from '../components/PageLayout'
 import { RatingSlider } from '../components/RatingSlider'
+import { RecordNotFound } from '../components/RecordNotFound'
 import { TextArea } from '../components/TextArea'
 import { TextField } from '../components/TextField'
 import { todayInTokyo } from '../lib/date'
@@ -32,6 +33,21 @@ function initialInput(): SaunaRecordInput {
   }
 }
 
+/** 編集時の初期値（保存されている内容） */
+function inputOf(record: SaunaRecord): SaunaRecordInput {
+  return {
+    saunaName: record.saunaName,
+    visitDay: record.visitDay,
+    photoIds: record.photos.map((photo) => photo.id),
+    saunaRoom: record.saunaRoom,
+    coldBath: record.coldBath,
+    relaxationArea: record.relaxationArea,
+    overallScore: record.overallScore,
+    favorite: record.favorite,
+    feedback: record.feedback ?? '',
+  }
+}
+
 /** 画面での入力チェック。最終的な判定は API の 400（errors）で行う */
 function validate(input: SaunaRecordInput): Errors {
   const errors: Errors = {}
@@ -44,21 +60,95 @@ function validate(input: SaunaRecordInput): Errors {
 }
 
 /**
- * サウナ記録の作成（/records/new）。編集（/records/{id}/edit）は 2章の編集で追加する。
+ * サウナ記録の作成（/records/new）と編集（/records/{id}/edit）。
  * 写真の追加は 3章で作る。それまでは写真欄を表示だけする。
  */
 export default function RecordForm() {
+  const { id: idParam } = useParams()
+  if (idParam === undefined) return <RecordFormBody initial={initialInput()} />
+  return <EditRecordForm idParam={idParam} />
+}
+
+/** 編集: 保存されている記録を読み込んでからフォームを出す */
+function EditRecordForm({ idParam }: { idParam: string }) {
+  const id = /^\d+$/.test(idParam) ? Number(idParam) : null
+  const query = useQuery({
+    queryKey: ['records', id],
+    queryFn: () => getRecord(id!),
+    enabled: id !== null,
+  })
+  const close = useClose(id === null ? '/records' : `/records/${id}`)
+
+  if (id !== null && query.data) {
+    // 読み込んだ内容をフォームの初期値にする（記録が変わったら作り直す）
+    return <RecordFormBody key={id} recordId={id} initial={inputOf(query.data)} />
+  }
+
+  const header = <FormHeader title="サウナ記録を編集" onClose={close} />
+  if (id === null || (query.error instanceof ApiError && query.error.status === 404)) {
+    return (
+      <PageLayout header={header}>
+        <RecordNotFound />
+      </PageLayout>
+    )
+  }
+  return (
+    <PageLayout header={header}>
+      {query.isError ? (
+        <FormAlert>記録を読み込めませんでした。時間をおいてもう一度お試しください</FormAlert>
+      ) : (
+        <p role="status" className="text-center text-sm text-muted">
+          読み込み中…
+        </p>
+      )}
+    </PageLayout>
+  )
+}
+
+/**
+ * × は前の画面に戻る。URL を直接開いたなど戻る履歴がなければ fallback へ
+ * （作成は /records、編集は /records/{id}。docs/screens.md）
+ */
+function useClose(fallback: string) {
   const navigate = useNavigate()
   const location = useLocation()
-  const queryClient = useQueryClient()
-  const [input, setInput] = useState<SaunaRecordInput>(initialInput)
-  const [errors, setErrors] = useState<Errors>({})
+  return () => {
+    if (location.key !== 'default') navigate(-1)
+    else navigate(fallback)
+  }
+}
 
-  const create = useMutation({
-    mutationFn: createRecord,
+function FormHeader({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <div className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center">
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="閉じる"
+        className="inline-flex size-10 items-center justify-center rounded-full text-ink hover:bg-primary-soft/50"
+      >
+        <CloseIcon className="size-5" />
+      </button>
+      <h1 className="text-center text-base">{title}</h1>
+    </div>
+  )
+}
+
+/** フォーム本体。recordId があれば編集（PUT）、なければ作成（POST） */
+function RecordFormBody({ recordId, initial }: { recordId?: number; initial: SaunaRecordInput }) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
+  const isEdit = recordId !== undefined
+  const [input, setInput] = useState<SaunaRecordInput>(initial)
+  const [errors, setErrors] = useState<Errors>({})
+  const close = useClose(isEdit ? `/records/${recordId}` : '/records')
+
+  const save = useMutation({
+    mutationFn: (body: SaunaRecordInput) => (isEdit ? updateRecord(recordId, body) : createRecord(body)),
     onSuccess: (record) => {
       queryClient.setQueryData(['records', record.id], record)
-      // ブラウザの戻るで投稿済みのフォームに戻らないよう、履歴を置き換える
+      void queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+      // ブラウザの戻るで送信済みのフォームに戻らないよう、履歴を置き換える
       navigate(`/records/${record.id}`, { replace: true })
     },
     onError: (error) => {
@@ -75,38 +165,22 @@ export default function RecordForm() {
     const found = validate(input)
     setErrors(found)
     if (Object.keys(found).length > 0) return
-    create.mutate(input)
-  }
-
-  // × は前の画面に戻る。URL を直接開いたなど戻る履歴がなければ一覧へ（docs/screens.md）
-  function close() {
-    if (location.key !== 'default') navigate(-1)
-    else navigate('/records')
+    save.mutate(input)
   }
 
   // 項目のエラーがない 400 や、400 以外のエラーはフォーム全体に表示する
   const formError =
-    create.error && !(create.error instanceof ApiError && create.error.status === 400 && Object.keys(create.error.errors).length > 0)
-      ? create.error instanceof ApiError && create.error.status === 400
-        ? create.error.message
-        : '投稿できませんでした。時間をおいてもう一度お試しください'
+    save.error && !(save.error instanceof ApiError && save.error.status === 400 && Object.keys(save.error.errors).length > 0)
+      ? save.error instanceof ApiError && save.error.status === 400
+        ? save.error.message
+        : save.error instanceof ApiError && save.error.status === 404
+          ? '記録が見つかりません。削除された可能性があります'
+          : `${isEdit ? '更新' : '投稿'}できませんでした。時間をおいてもう一度お試しください`
       : undefined
 
   return (
     <PageLayout
-      header={
-        <div className="grid grid-cols-[2.5rem_1fr_2.5rem] items-center">
-          <button
-            type="button"
-            onClick={close}
-            aria-label="閉じる"
-            className="inline-flex size-10 items-center justify-center rounded-full text-ink hover:bg-primary-soft/50"
-          >
-            <CloseIcon className="size-5" />
-          </button>
-          <h1 className="text-center text-base">サウナ記録を作成</h1>
-        </div>
-      }
+      header={<FormHeader title={isEdit ? 'サウナ記録を編集' : 'サウナ記録を作成'} onClose={close} />}
     >
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-6">
         <FormAlert>{formError}</FormAlert>
@@ -186,8 +260,8 @@ export default function RecordForm() {
           error={errors.feedback}
         />
 
-        <Button type="submit" disabled={create.isPending}>
-          {create.isPending ? '投稿中…' : '投稿する'}
+        <Button type="submit" disabled={save.isPending}>
+          {isEdit ? (save.isPending ? '更新中…' : '更新する') : save.isPending ? '投稿中…' : '投稿する'}
         </Button>
       </form>
     </PageLayout>

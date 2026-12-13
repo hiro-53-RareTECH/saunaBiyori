@@ -40,6 +40,7 @@ export const routes: RouteObject[] = [
       { path: '/records', element: <RecordList /> },
       { path: '/records/new', element: <RecordForm /> },
       { path: '/records/:id', element: <RecordDetail /> },
+      { path: '/records/:id/edit', element: <RecordForm /> },
       // 4章で MyPage に置き換える
       { path: '/mypage', element: <MyPagePlaceholder /> },
     ],

@@ -51,6 +51,32 @@ function respondWith(handler: (sort: string, page: number) => RecordPage) {
   })
 }
 
+/**
+ * 削除のテスト用に、記録を持つ API の代わり。一覧は new の順（id の大きい順）に6件ずつ返し、
+ * 範囲外のページは最後のページを返す（docs/api.md）。DELETE で記録を消して 204 を返す。
+ */
+function fakeServer(ids: number[]) {
+  const records = ids.map((id) => item(id))
+  fetchMock.mockImplementation(async (url, init) => {
+    const { pathname, searchParams } = new URL(url as string, 'http://localhost')
+    const detail = /^\/api\/sauna-records\/(\d+)$/.exec(pathname)
+    if (detail && init?.method === 'DELETE') {
+      const index = records.findIndex((r) => r.id === Number(detail[1]))
+      if (index === -1) return new Response(JSON.stringify({ message: '記録が見つかりません' }), { status: 404 })
+      records.splice(index, 1)
+      return new Response(null, { status: 204 })
+    }
+    const sorted = [...records].sort((a, b) => b.id - a.id)
+    const totalPages = Math.ceil(sorted.length / 6)
+    const page = Math.min(Number(searchParams.get('page')), Math.max(totalPages, 1))
+    return json({ ...pageOf(sorted.slice((page - 1) * 6, page * 6), page, totalPages), totalElements: sorted.length })
+  })
+}
+
+function deleteCalls() {
+  return fetchMock.mock.calls.filter(([, init]) => init?.method === 'DELETE').map(([url]) => url as string)
+}
+
 describe('RecordList', () => {
   beforeEach(() => {
     vi.mocked(getCurrentUser).mockResolvedValue({ userId: 'sub-1', username: 'sub-1' })
@@ -76,8 +102,8 @@ describe('RecordList', () => {
     expect(c.getByText('薪ストーブの香りが最高')).toHaveClass('line-clamp-2')
     expect(c.getByRole('img', { name: '写真はありません' })).toBeInTheDocument()
     expect(c.getByRole('button', { name: 'お気に入り登録済み' })).toBeInTheDocument()
-    expect(c.getByRole('button', { name: '編集' })).toBeInTheDocument()
-    expect(c.getByRole('button', { name: '削除' })).toBeInTheDocument()
+    expect(c.getByRole('link', { name: '森のサウナ湯屋を編集' })).toBeInTheDocument()
+    expect(c.getByRole('button', { name: '森のサウナ湯屋を削除' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'お気に入り未登録' })).toBeInTheDocument()
     expect(requestedUrls()[0]).toBe('/api/sauna-records?sort=new&page=1')
     // 1ページだけならページ番号は出さない
@@ -173,5 +199,68 @@ describe('RecordList', () => {
     fetchMock.mockResolvedValue(new Response('{}', { status: 500 }))
     renderRoute('/records')
     expect(await screen.findByText(/記録を読み込めませんでした/)).toBeInTheDocument()
+  })
+
+  it('鉛筆を押すと編集画面へ移動する', async () => {
+    respondWith(() => pageOf([item(5)]))
+    const { router } = renderRoute('/records')
+
+    await userEvent.click(await screen.findByRole('link', { name: 'サウナ5を編集' }))
+    expect(router.state.location.pathname).toBe('/records/5/edit')
+    expect(await screen.findByRole('heading', { name: 'サウナ記録を編集' })).toBeInTheDocument()
+  })
+
+  it('ゴミ箱 → キャンセルなら削除しない', async () => {
+    fakeServer([1, 2])
+    renderRoute('/records')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'サウナ2を削除' }))
+    const dialog = screen.getByRole('alertdialog', { name: '本当に削除しますか？' })
+    expect(within(dialog).getByText('この操作は取り消せません。サウナ記録が完全に削除されます。')).toBeInTheDocument()
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'キャンセル' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(deleteCalls()).toEqual([])
+    expect(screen.getByRole('link', { name: 'サウナ2' })).toBeInTheDocument()
+  })
+
+  it('ゴミ箱 → OK で削除して一覧を取り直す', async () => {
+    fakeServer([1, 2])
+    renderRoute('/records')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'サウナ2を削除' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'OK' }))
+
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'サウナ2' })).not.toBeInTheDocument())
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'サウナ1' })).toBeInTheDocument()
+    expect(deleteCalls()).toEqual(['/api/sauna-records/2'])
+  })
+
+  it('削除でページが空になったら1つ前のページを表示する', async () => {
+    // 7件。2ページ目は id=1 の1件だけ
+    fakeServer([1, 2, 3, 4, 5, 6, 7])
+    const { router } = renderRoute('/records?sort=new&page=2')
+
+    await userEvent.click(await screen.findByRole('button', { name: 'サウナ1を削除' }))
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'OK' }))
+
+    expect(await screen.findByRole('link', { name: 'サウナ7' })).toBeInTheDocument()
+    await waitFor(() => expect(router.state.location.search).toBe('?sort=new&page=1'))
+    // 1ページだけになったのでページ番号は出ない
+    expect(screen.queryByRole('navigation', { name: 'ページ' })).not.toBeInTheDocument()
+  })
+
+  it('削除に失敗したらダイアログにエラーを表示する', async () => {
+    fakeServer([1])
+    renderRoute('/records')
+    await userEvent.click(await screen.findByRole('button', { name: 'サウナ1を削除' }))
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 500 }))
+
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'OK' }))
+
+    expect(await within(screen.getByRole('alertdialog')).findByRole('alert')).toHaveTextContent('削除できませんでした')
+    expect(screen.getByRole('link', { name: 'サウナ1' })).toBeInTheDocument()
   })
 })

@@ -1,9 +1,11 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { listRecords, RECORD_SORT_KEYS, type RecordListItem, type RecordSortKey } from '../api/records'
+import { ApiError } from '../api/client'
+import { deleteRecord, listRecords, RECORD_SORT_KEYS, type RecordListItem, type RecordSortKey } from '../api/records'
 import { AppLogo } from '../components/AppLogo'
 import { Button } from '../components/Button'
+import { ConfirmDialog } from '../components/ConfirmDialog'
 import { FormAlert } from '../components/FormAlert'
 import { HeartIcon, PencilIcon, PersonIcon, PlusIcon, StarIcon, TrashIcon } from '../components/icons'
 import { PageLayout } from '../components/PageLayout'
@@ -27,13 +29,18 @@ function parsePage(value: string | null): number {
 
 /**
  * サウナ記録の一覧（/records?sort=&page=）。並び順とページは URL のクエリで持つ（リロードしても保たれる）。
- * カードのハート・鉛筆・ゴミ箱は表示だけ。2章の編集・削除とお気に入りで動かす（docs/decisions.md #54）。
+ * カードの鉛筆で編集画面へ、ゴミ箱で確認ダイアログ → 削除して一覧を再取得する。
+ * 削除でそのページが空になったら、API が最後のページを返すので1つ前のページを表示する（docs/decisions.md #53・#55）。
+ * カードのハートは 2章のお気に入りまで表示だけ（#54）。
  */
 export default function RecordList() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const sort = parseSort(searchParams.get('sort'))
   const page = parsePage(searchParams.get('page'))
+  const queryClient = useQueryClient()
+  /** 確認ダイアログで削除しようとしている記録 */
+  const [deleting, setDeleting] = useState<RecordListItem | null>(null)
 
   const query = useQuery({
     queryKey: ['records', 'list', sort, page],
@@ -50,6 +57,25 @@ export default function RecordList() {
       setSearchParams({ sort, page: String(shownPage) }, { replace: true })
     }
   }, [shownPage, sort, searchParams, setSearchParams])
+
+  const finishDelete = (id: number) => {
+    setDeleting(null)
+    queryClient.removeQueries({ queryKey: ['records', id] })
+    void queryClient.invalidateQueries({ queryKey: ['records', 'list'] })
+  }
+  const remove = useMutation({
+    mutationFn: (id: number) => deleteRecord(id),
+    onSuccess: (_, id) => finishDelete(id),
+    // 別のタブなどで削除済み（404）なら、削除できたのと同じく一覧を取り直す
+    onError: (error, id) => {
+      if (error instanceof ApiError && error.status === 404) finishDelete(id)
+    },
+  })
+  const { reset: resetRemove } = remove
+  const cancelDelete = useCallback(() => {
+    setDeleting(null)
+    resetRemove()
+  }, [resetRemove])
 
   const changeSort = (next: RecordSortKey) => {
     // 並びを変えたら1ページ目へ（docs/screens.md）
@@ -112,7 +138,7 @@ export default function RecordList() {
             <ul className="flex flex-col gap-4">
               {query.data.records.map((record) => (
                 <li key={record.id}>
-                  <RecordCard record={record} />
+                  <RecordCard record={record} onDelete={() => setDeleting(record)} />
                 </li>
               ))}
             </ul>
@@ -128,11 +154,21 @@ export default function RecordList() {
       >
         <PlusIcon className="size-6" />
       </Link>
+
+      <ConfirmDialog
+        open={deleting !== null}
+        title="本当に削除しますか？"
+        description="この操作は取り消せません。サウナ記録が完全に削除されます。"
+        onConfirm={() => deleting && remove.mutate(deleting.id)}
+        onCancel={cancelDelete}
+        pending={remove.isPending}
+        error={remove.isError ? '削除できませんでした。時間をおいてもう一度お試しください' : undefined}
+      />
     </PageLayout>
   )
 }
 
-function RecordCard({ record }: { record: RecordListItem }) {
+function RecordCard({ record, onDelete }: { record: RecordListItem; onDelete: () => void }) {
   return (
     <article className="relative flex gap-3 rounded-card bg-surface p-4 shadow-card">
       {/* 写真は 3章。それまでは常にプレースホルダー */}
@@ -160,7 +196,7 @@ function RecordCard({ record }: { record: RecordListItem }) {
         )}
       </div>
 
-      {/* お気に入り（2章のお気に入り）、編集・削除（2章の編集・削除）で動かす。それまでは表示だけ */}
+      {/* ハートは 2章のお気に入りで動かす。それまでは表示だけ */}
       <div className="relative z-10 flex shrink-0 flex-col items-center gap-2 text-primary-dark">
         <button
           type="button"
@@ -169,10 +205,19 @@ function RecordCard({ record }: { record: RecordListItem }) {
         >
           <HeartIcon filled={record.favorite} className="size-5" />
         </button>
-        <button type="button" aria-label="編集" className="inline-flex size-8 items-center justify-center text-muted">
+        <Link
+          to={`/records/${record.id}/edit`}
+          aria-label={`${record.saunaName}を編集`}
+          className="inline-flex size-8 items-center justify-center text-muted hover:text-ink"
+        >
           <PencilIcon />
-        </button>
-        <button type="button" aria-label="削除" className="inline-flex size-8 items-center justify-center text-danger">
+        </Link>
+        <button
+          type="button"
+          aria-label={`${record.saunaName}を削除`}
+          onClick={onDelete}
+          className="inline-flex size-8 items-center justify-center text-danger"
+        >
           <TrashIcon />
         </button>
       </div>
