@@ -2,7 +2,7 @@
 
 ## 構成（まだないものは、作るときにこの名前で作る）
 - `src/pages/` 画面（1画面1ファイル。ファイル名は docs/screens.md の画面IDに合わせる）
-- `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う
+- `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う（`Button`・`FormAlert`（エラー）・`ConfirmDialog`（確認）・`RecordNotFound`・`PhotoPlaceholder` など）
 - `src/api/` APIを呼ぶ関数。画面から `fetch` を直接呼ばず、`src/api/client.ts` の `apiFetch()` を通す（`fetchAuthSession()` のアクセストークンを `Authorization: Bearer` で付ける）
 - `src/auth/` Amplify（Cognito）関連。`RequireAuth`（認証が必要な画面のガード）、`GuestOnly`（ログイン前の画面。ログイン済みなら /records へ）、`ensureProfile()`、`requestPasswordReset()`（未登録のメールアドレスも成功扱い）、Cognito のエラーの日本語化（`errors.ts`）
 - `src/lib/` 画面に依存しない関数（`date.ts`: 日本時間の今日 `todayInTokyo()`、日付の表示）
@@ -11,6 +11,8 @@
 
 ## 決まりごと
 - サーバーのデータ取得・更新は TanStack Query を使う（`useQuery` / `useMutation`）
+- キャッシュのキーは 記録 `['records', id]`、一覧 `['records', 'list', sort, page]`。更新したら関係するキーを invalidate する（表示中の一覧を取り直す必要がなければ `refetchType: 'none'`）
+- 画面の振る舞い（履歴の置き換え、確認ダイアログ、404 の扱い、楽観的更新、エラーの出し方）は docs/screens.md の「画面共通の振る舞い」に合わせる
 - 一覧の並び順とページ番号は画面のURLのクエリ（`?sort=new&page=1`）で持つ。リロードしても状態が保たれるように
 - フォームは `<form onSubmit>` で、`e.preventDefault()` してから `apiFetch` で JSON を送る
 - 入力チェックは画面でも行うが、最終的な判定はAPIの400レスポンス（`{errors: {項目名: メッセージ}}`）を項目ごとに表示する
@@ -29,6 +31,7 @@
 - 画面のテストは `src/test/renderRoute.tsx` の `renderRoute('/...')`（`createMemoryRouter(routes)` ＋ QueryClient）で URL を指定して描画する（例: `src/routes.test.tsx`）
 - `aws-amplify/auth` は `vi.mock('aws-amplify/auth')` でモックする。モックはテストごとに `src/test/setup.ts` でリセットされるので、戻り値は各テスト（`beforeEach`）で決める
 - 要素はロールやラベルで取得する（`getByRole`・`getByLabelText`）。部品はラベル・`aria-*` を付けて作る
+- API は `vi.stubGlobal('fetch', fetchMock)` で差し替え、URL とメソッドで応答を返す偽のサーバーを書く（例: `RecordList.test.tsx` の `fakeServer`）。楽観的更新は、応答を保留している間に表示が変わることを確かめる
 
 ## コマンド
 - テスト1件: `docker compose exec frontend npx vitest run src/routes.test.tsx`

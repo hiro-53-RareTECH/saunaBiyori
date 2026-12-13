@@ -46,4 +46,5 @@
 - 認証済みリクエストは `jwt()`（spring-security-test）で作る。sub は UUID にする（`jwt().jwt(j -> j.subject(UUID.randomUUID().toString()))`）
 - DB の状態に依存する API のテストは `@SpringBootTest` ＋ `@AutoConfigureMockMvc` ＋ `jwt()` ＋ `@Transactional`（sauna_test）。DB を使わないテスト（入力チェックだけなど）は `@WebMvcTest` でもよい
 - `jwt()` は `JwtDecoder` を通らないので、token_use・client_id の確認は `CognitoAccessTokenValidatorTest`（検証ロジックの単体テスト）で行う
-- 「他人の記録にアクセスすると404」のテストを機能ごとに必ず書く
+- 「他人の記録にアクセスすると404」のテストを機能ごとに必ず書く。更新・削除は、相手のデータが変わっていない（消えていない）ことも確かめる
+- 何度呼んでも同じ結果になる API（お気に入りなど）は、2回続けて呼ぶテストを書く

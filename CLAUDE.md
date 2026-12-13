@@ -8,7 +8,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 - `frontend/` `backend/` `infra/`: それぞれの CLAUDE.md を読む
 - `docs/`: 仕様。実装の前に該当するものを読むこと
   - `api.md` API仕様 ※正 / `er.md` テーブル定義 ※正
-  - `screens.md` 画面一覧・遷移・使用API、`screens/*.png` 画面デザイン
+  - `screens.md` 画面一覧・遷移・使用API・画面共通の振る舞い、`screens/*.png` 画面デザイン
   - `dev-environment.md` 開発環境（compose のサービス、ハマりどころ）、`architecture.md` AWS構成
   - `decisions.md` 決定事項とその理由、docs と実装の食い違いの記録 / `roadmap.md` 実装の順番と進捗
   - `git-strategy.md` ブランチ・コミット・PR・デプロイの運用
