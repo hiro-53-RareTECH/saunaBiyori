@@ -30,12 +30,19 @@
 - [x] お気に入り（PUT / DELETE）（結果を待たずに表示を切り替え、失敗したら元に戻す。お気に入り優先の並びでは一覧を取り直す。decisions #56）
 
 ## 3. 写真
+写真なしで仮にしている箇所（コードは「3章」で検索できる。直したら decisions #50・#55 に「3章で解消」と追記する）:
+- backend: `SaunaRecordRequest`（photoIds は空の配列だけ）、`SaunaRecordResponse`（photos は常に空）、`SaunaRecordListResponse`（thumbnailUrl は常に null）、`SaunaRecordService` の update（外れた写真の削除）・delete（S3 の削除）
+- frontend: RecordForm の写真欄（「写真の追加は準備中」）、RecordList・RecordDetail の `PhotoPlaceholder`、`api/records.ts` のコメント
+- docs: api.md の編集・削除の備考（「写真機能（3章）までは…」「3章で実装」）
+
 - [ ] 署名付きURLの発行と完了確認（ローカルは compose の s3 サービス＝SeaweedFS）
 - [ ] 作成・編集画面の写真選択、並び替え、サムネイル
 - [ ] 一覧・閲覧での表示（署名付きURL）
 - [ ] 削除時の S3 オブジェクト削除、使われなかった写真の定期削除
 
 ## 4. マイページ
+注意: totalCount は記録の件数なので、記録の作成・削除のあとにプロフィールのキャッシュも古い扱いにする
+
 - [ ] プロフィールの表示・編集、総記録数
 - [ ] プロフィール画像
 - [ ] メールアドレス変更（確認コード）、パスワード変更、ログアウト
