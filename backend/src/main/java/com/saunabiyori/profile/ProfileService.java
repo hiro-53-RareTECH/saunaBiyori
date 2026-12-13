@@ -16,12 +16,14 @@ public class ProfileService {
 	private final UserRepository userRepository;
 	private final SaunaRecordRepository recordRepository;
 	private final CurrentUserResolver currentUserResolver;
+	private final ProfileImageService profileImageService;
 
 	public ProfileService(UserRepository userRepository, SaunaRecordRepository recordRepository,
-			CurrentUserResolver currentUserResolver) {
+			CurrentUserResolver currentUserResolver, ProfileImageService profileImageService) {
 		this.userRepository = userRepository;
 		this.recordRepository = recordRepository;
 		this.currentUserResolver = currentUserResolver;
+		this.profileImageService = profileImageService;
 	}
 
 	@Transactional
@@ -50,11 +52,11 @@ public class ProfileService {
 	public UpdateProfileResponse update(Jwt jwt, UpdateProfileRequest request) {
 		User user = currentUserResolver.require(jwt);
 		user.changeUsername(request.username());
-		return new UpdateProfileResponse(user.getId(), user.getUsername(), null);
+		return new UpdateProfileResponse(user.getId(), user.getUsername(), profileImageService.imageUrlOf(user));
 	}
 
-	private static ProfileResponse toResponse(User user, long totalCount) {
-		return new ProfileResponse(user.getId(), user.getUsername(), null, totalCount);
+	private ProfileResponse toResponse(User user, long totalCount) {
+		return new ProfileResponse(user.getId(), user.getUsername(), profileImageService.imageUrlOf(user), totalCount);
 	}
 
 	private static ConflictException alreadyExists() {

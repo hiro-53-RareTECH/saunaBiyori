@@ -69,6 +69,11 @@ public class User {
 		this.username = username;
 	}
 
+	/** null で画像なし */
+	public void changeProfileImageKey(String profileImageKey) {
+		this.profileImageKey = profileImageKey;
+	}
+
 	public OffsetDateTime getUpdatedAt() {
 		return updatedAt;
 	}
