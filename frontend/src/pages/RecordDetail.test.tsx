@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -202,6 +202,95 @@ describe('RecordDetail', () => {
 
       expect(await screen.findByText('記録が見つかりません')).toBeInTheDocument()
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('写真', () => {
+    const S3 = 'http://localhost:9000/sauna-photos/users/1/photos'
+    const withPhotos: SaunaRecord = {
+      ...record,
+      photos: [
+        { id: 1, url: `${S3}/a.jpg?X-Amz-Signature=a` },
+        { id: 2, url: `${S3}/b.jpg?X-Amz-Signature=b` },
+        { id: 3, url: `${S3}/c.jpg?X-Amz-Signature=c` },
+      ],
+    }
+
+    function dot(n: number) {
+      return screen.getByRole('button', { name: `写真${n}を表示` })
+    }
+
+    it('写真を sort_order 順に横に並べ、下の点で何枚目かを表す', async () => {
+      fetchMock.mockResolvedValue(json(200, withPhotos))
+      renderRoute('/records/7')
+
+      const carousel = await screen.findByRole('region', { name: '写真' })
+      const images = within(carousel).getAllByRole('img')
+      expect(images.map((img) => img.getAttribute('src'))).toEqual(withPhotos.photos.map((p) => p.url))
+      expect(images[0]).toHaveAccessibleName('写真 1/3')
+      expect(screen.queryByRole('img', { name: '写真はありません' })).not.toBeInTheDocument()
+      expect(dot(1)).toHaveAttribute('aria-current', 'true')
+      expect(dot(2)).not.toHaveAttribute('aria-current')
+    })
+
+    it('横にスクロールすると、点の位置が変わる', async () => {
+      fetchMock.mockResolvedValue(json(200, withPhotos))
+      renderRoute('/records/7')
+      const carousel = await screen.findByRole('region', { name: '写真' })
+      const scroller = within(carousel).getAllByRole('img')[0].parentElement!
+
+      // jsdom はレイアウトしないので、幅とスクロール位置を与える
+      Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: 390 })
+      scroller.scrollLeft = 780
+      fireEvent.scroll(scroller)
+
+      expect(dot(3)).toHaveAttribute('aria-current', 'true')
+      expect(dot(1)).not.toHaveAttribute('aria-current')
+    })
+
+    it('点を押すとその写真に切り替わる', async () => {
+      fetchMock.mockResolvedValue(json(200, withPhotos))
+      renderRoute('/records/7')
+      await screen.findByRole('region', { name: '写真' })
+
+      await userEvent.click(dot(2))
+
+      expect(dot(2)).toHaveAttribute('aria-current', 'true')
+    })
+
+    it('写真が1枚なら点は出さない', async () => {
+      fetchMock.mockResolvedValue(json(200, { ...withPhotos, photos: withPhotos.photos.slice(0, 1) }))
+      renderRoute('/records/7')
+
+      expect(await screen.findByRole('img', { name: '写真 1/1' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^写真\dを表示$/ })).not.toBeInTheDocument()
+    })
+
+    it('写真が読めず、取得から時間がたっていれば（署名付きURLの期限切れ）記録を取り直す', async () => {
+      fetchMock.mockResolvedValueOnce(json(200, withPhotos))
+      fetchMock.mockResolvedValueOnce(json(200, { ...withPhotos, photos: [{ id: 1, url: `${S3}/a.jpg?new` }] }))
+      renderRoute('/records/7')
+      const image = await screen.findByRole('img', { name: '写真 1/3' })
+
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 60 * 1000)
+      try {
+        fireEvent.error(image)
+        expect(await screen.findByRole('img', { name: '写真 1/1' })).toHaveAttribute('src', `${S3}/a.jpg?new`)
+        expect(fetchMock).toHaveBeenCalledTimes(2)
+      } finally {
+        now.mockRestore()
+      }
+    })
+
+    it('取得したばかりの写真が読めなければ、取り直さずにプレースホルダーを出す', async () => {
+      fetchMock.mockResolvedValue(json(200, withPhotos))
+      renderRoute('/records/7')
+
+      fireEvent.error(await screen.findByRole('img', { name: '写真 2/3' }))
+
+      expect(await screen.findByRole('img', { name: '写真を表示できません' })).toBeInTheDocument()
+      expect(screen.getByRole('img', { name: '写真 1/3' })).toBeInTheDocument()
+      expect(fetchMock).toHaveBeenCalledTimes(1)
     })
   })
 })

@@ -3,6 +3,7 @@ package com.saunabiyori.record;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -30,6 +31,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +85,9 @@ class SaunaRecordControllerTest {
 
 	@Autowired
 	SaunaPhotoRepository photoRepository;
+
+	@Autowired
+	EntityManagerFactory entityManagerFactory;
 
 	private final JsonMapper json = JsonMapper.builder().build();
 
@@ -470,6 +477,53 @@ class SaunaRecordControllerTest {
 	}
 
 	@Test
+	void listThumbnailUrlIsSignedUrlOfSortOrderZeroPhoto() throws Exception {
+		SaunaPhoto a = uploadedPhoto(me);
+		SaunaPhoto b = uploadedPhoto(me);
+		long id = createWithPhotos(b, a);
+
+		list("")
+				.andExpect(jsonPath("$.records[0].id").value(id))
+				.andExpect(jsonPath("$.records[0].thumbnailUrl").value(containsString(b.getS3Key())))
+				.andExpect(jsonPath("$.records[0].thumbnailUrl").value(containsString("X-Amz-Signature=")))
+				.andExpect(jsonPath("$.records[0].thumbnailUrl").value(containsString("X-Amz-Expires=3600")));
+
+		// 並べ替えたら、新しい先頭の写真になる
+		Map<String, Object> body = editedBody();
+		body.put("photoIds", List.of(a.getId(), b.getId()));
+		update(id, body, sub).andExpect(status().isOk());
+		list("").andExpect(jsonPath("$.records[0].thumbnailUrl").value(containsString(a.getS3Key())));
+	}
+
+	@Test
+	void listThumbnailUrlIsNullForRecordWithoutPhotos() throws Exception {
+		createWithPhotos(uploadedPhoto(me));
+		createAndGetId(validBody(), sub);
+
+		// 同じ訪問日なので id の大きい（写真なし）方が先
+		list("")
+				.andExpect(jsonPath("$.records", hasSize(2)))
+				.andExpect(jsonPath("$.records[0].thumbnailUrl").value(nullValue()))
+				.andExpect(jsonPath("$.records[1].thumbnailUrl").isString());
+	}
+
+	@Test
+	void listDoesNotRunQueriesPerRecord() throws Exception {
+		createWithPhotos(uploadedPhoto(me), uploadedPhoto(me));
+		long withOne = countQueriesOfList();
+
+		// 5件に増やしても、実行する SQL の数は変わらない。
+		// 6件以上にしない（1ページ目が6件で埋まると、Spring Data が件数の COUNT を追加で実行するため）
+		for (int i = 0; i < 4; i++) {
+			createWithPhotos(uploadedPhoto(me), uploadedPhoto(me));
+		}
+		long withFive = countQueriesOfList();
+
+		list("").andExpect(jsonPath("$.records[*].thumbnailUrl").value(everyItem(containsString("X-Amz-Signature="))));
+		assertThat(withFive).isEqualTo(withOne);
+	}
+
+	@Test
 	void listPagesBySix() throws Exception {
 		// 訪問日をずらした7件（new では 7 → 1 の順）
 		for (int i = 1; i <= 7; i++) {
@@ -765,6 +819,14 @@ class SaunaRecordControllerTest {
 	}
 
 	// ---- 補助 ----
+
+	/** 一覧の取得1回で実行された SQL の数（Hibernate の statistics。test プロファイルで有効） */
+	private long countQueriesOfList() throws Exception {
+		Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+		statistics.clear();
+		list("").andExpect(status().isOk());
+		return statistics.getPrepareStatementCount();
+	}
 
 	/** complete 済みの写真の行（S3 のオブジェクトは置かない。DB だけで決まる動きの確認用） */
 	private SaunaPhoto uploadedPhoto(User owner) {

@@ -68,7 +68,7 @@ export type RecordListItem = {
   saunaName: string
   /** YYYY-MM-DD */
   visitDay: string
-  /** 写真がなければ null。写真機能（3章）までは常に null */
+  /** sort_order 0 の写真の署名付きURL（1時間有効）。写真がなければ null */
   thumbnailUrl: string | null
   saunaRoom: number
   coldBath: number

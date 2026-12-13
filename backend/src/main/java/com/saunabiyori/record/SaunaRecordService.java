@@ -9,6 +9,7 @@ import com.saunabiyori.profile.User;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -101,7 +102,10 @@ public class SaunaRecordService {
 			// 0件なら1ページ目（空）、それ以外は最後のページ
 			result = findPage(user, recordSort, Math.max(result.getTotalPages(), 1));
 		}
-		return SaunaRecordListResponse.of(result);
+		// サムネイルはページの記録の分をまとめて1回のクエリで取る（N+1 にしない）
+		Map<Long, String> thumbnails = photoService.thumbnailUrlsOf(
+				result.getContent().stream().map(SaunaRecord::getId).toList());
+		return SaunaRecordListResponse.of(result, thumbnails);
 	}
 
 	private Page<SaunaRecord> findPage(User user, RecordSort sort, int page) {

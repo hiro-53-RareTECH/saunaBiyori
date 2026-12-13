@@ -554,6 +554,50 @@ describe('RecordForm（写真）', () => {
       expect(screen.getAllByRole('button', { name: '写真を追加' })).toHaveLength(3)
     })
 
+    it('保存済みの写真が読めず、取得から時間がたっていれば URL だけ取り直す（入力中の内容は残る）', async () => {
+      await openEditWithPhotos()
+      await user.type(screen.getByLabelText('サウナ施設名'), '２')
+      const original = fetchMock.getMockImplementation()!
+      fetchMock.mockImplementation((input, init) =>
+        String(input) === '/api/sauna-records/7' && !init?.method
+          ? Promise.resolve(
+              json(200, {
+                ...savedWithPhotos,
+                photos: [
+                  { id: 1, url: `${S3}/a.jpg?new` },
+                  { id: 2, url: `${S3}/b.jpg?new` },
+                ],
+              }),
+            )
+          : original(input, init),
+      )
+
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 60 * 1000)
+      try {
+        fireEvent.error(imageIn(screen.getByRole('button', { name: '写真1（サムネイル）' }))!)
+        await waitFor(() =>
+          expect(imageIn(screen.getByRole('button', { name: '写真1（サムネイル）' }))).toHaveAttribute(
+            'src',
+            `${S3}/a.jpg?new`,
+          ),
+        )
+      } finally {
+        now.mockRestore()
+      }
+      expect(imageIn(screen.getByRole('button', { name: '写真2' }))).toHaveAttribute('src', `${S3}/b.jpg?new`)
+      expect(screen.getByLabelText('サウナ施設名')).toHaveValue('森のサウナ湯屋２')
+    })
+
+    it('取得したばかりの写真が読めなければ、取り直さずにプレースホルダーを出す', async () => {
+      await openEditWithPhotos()
+      const before = fetchMock.mock.calls.length
+
+      fireEvent.error(imageIn(screen.getByRole('button', { name: '写真1（サムネイル）' }))!)
+
+      expect(await screen.findByRole('img', { name: '写真を表示できません' })).toBeInTheDocument()
+      expect(fetchMock.mock.calls.length).toBe(before)
+    })
+
     it('何も変えずに更新しても、写真は消えない（photoIds はそのまま）', async () => {
       await openEditWithPhotos()
 

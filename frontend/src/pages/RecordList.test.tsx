@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -150,6 +150,46 @@ describe('RecordList', () => {
     expect(requestedUrls()[0]).toBe('/api/sauna-records?sort=new&page=1')
     // 1ページだけならページ番号は出さない
     expect(screen.queryByRole('navigation', { name: 'ページ' })).not.toBeInTheDocument()
+  })
+
+  it('サムネイルがあれば署名付きURLの画像を出し、なければプレースホルダー', async () => {
+    const url = 'http://localhost:9000/sauna-photos/users/1/photos/a.jpg?X-Amz-Signature=a'
+    respondWith(() => pageOf([item(1, { thumbnailUrl: url }), item(2)]))
+    renderRoute('/records')
+
+    const withPhoto = (await screen.findByRole('link', { name: 'サウナ1' })).closest('article')!
+    expect(within(withPhoto).getByRole('img', { name: 'サウナ1の写真' })).toHaveAttribute('src', url)
+    const withoutPhoto = screen.getByRole('link', { name: 'サウナ2' }).closest('article')!
+    expect(within(withoutPhoto).getByRole('img', { name: '写真はありません' })).toBeInTheDocument()
+  })
+
+  it('サムネイルが読めず、取得から時間がたっていれば（署名付きURLの期限切れ）一覧を取り直す', async () => {
+    let n = 0
+    respondWith(() => pageOf([item(1, { thumbnailUrl: `http://localhost:9000/a.jpg?v=${++n}` })]))
+    renderRoute('/records')
+    const image = await screen.findByRole('img', { name: 'サウナ1の写真' })
+
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 60 * 1000)
+    try {
+      fireEvent.error(image)
+      expect(await screen.findByRole('img', { name: 'サウナ1の写真' })).toHaveAttribute(
+        'src',
+        'http://localhost:9000/a.jpg?v=2',
+      )
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('取得したばかりのサムネイルが読めなければ、取り直さずにプレースホルダーを出す', async () => {
+    respondWith(() => pageOf([item(1, { thumbnailUrl: 'http://localhost:9000/missing.jpg' })]))
+    renderRoute('/records')
+
+    fireEvent.error(await screen.findByRole('img', { name: 'サウナ1の写真' }))
+
+    expect(await screen.findByRole('img', { name: '写真を表示できません' })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('URL の sort・page で API を呼ぶ（リロードしても状態が保たれる）', async () => {
