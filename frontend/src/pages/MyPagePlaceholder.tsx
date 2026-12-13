@@ -3,12 +3,13 @@ import { signOut } from 'aws-amplify/auth'
 import { useNavigate } from 'react-router'
 import { Button } from '../components/Button'
 import { PageLayout } from '../components/PageLayout'
+import { ScreenHeader } from '../components/ScreenHeader'
 
 /**
- * サウナ記録一覧の仮画面（1章の動作確認用）。2章で RecordList に置き換える。
- * ログアウトボタンも仮。4章のマイページで正式なものに置き換える。
+ * マイページの仮画面（/mypage）。4章で MyPage に置き換える。
+ * ログアウトボタンも仮（1章で一覧の仮画面に置いたものを移した）。
  */
-export default function RecordListPlaceholder() {
+export default function MyPagePlaceholder() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
 
@@ -21,9 +22,9 @@ export default function RecordListPlaceholder() {
   })
 
   return (
-    <PageLayout>
+    <PageLayout header={<ScreenHeader backTo="/records" />}>
       <div className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
-        <h1 className="text-xl">サウナ記録一覧（準備中）</h1>
+        <h1 className="text-xl">マイページ（準備中）</h1>
         {logout.isError && (
           <p role="alert" className="text-xs text-danger">
             ログアウトできませんでした。もう一度お試しください

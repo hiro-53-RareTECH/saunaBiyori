@@ -27,16 +27,16 @@ describe('routes', () => {
     expect(router.state.location.pathname).toBe('/login')
   })
 
-  it('ログイン済みなら /records の仮画面が表示される', async () => {
+  it('ログイン済みなら /records の一覧が表示される', async () => {
     signedIn()
     renderRoute('/records')
-    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧（準備中）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧' })).toBeInTheDocument()
   })
 
   it.each(['/', '/login', '/signup'])('ログイン済みで %s を開くと /records へ移動する', async (path) => {
     signedIn()
     const { router } = renderRoute(path)
-    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧（準備中）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧' })).toBeInTheDocument()
     expect(router.state.location.pathname).toBe('/records')
   })
 

@@ -28,7 +28,7 @@ describe('Login', () => {
     const { router } = renderRoute('/login')
     await fillAndSubmit()
 
-    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧（準備中）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'サウナ記録一覧' })).toBeInTheDocument()
     expect(signIn).toHaveBeenCalledWith({ username: 'taro@example.com', password: 'password123' })
     expect(ensureProfile).toHaveBeenCalledOnce()
     expect(router.state.location.pathname).toBe('/records')

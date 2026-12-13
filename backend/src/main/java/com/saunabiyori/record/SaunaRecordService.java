@@ -6,12 +6,17 @@ import com.saunabiyori.common.NotFoundException;
 import com.saunabiyori.profile.User;
 import java.time.Clock;
 import java.time.LocalDate;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class SaunaRecordService {
+
+	/** 一覧の1ページの件数（docs/api.md） */
+	static final int PAGE_SIZE = 6;
 
 	private final SaunaRecordRepository recordRepository;
 	private final CurrentUserResolver currentUserResolver;
@@ -38,6 +43,29 @@ public class SaunaRecordService {
 	public SaunaRecordResponse get(Jwt jwt, Long id) {
 		User user = currentUserResolver.require(jwt);
 		return SaunaRecordResponse.of(findOwn(id, user));
+	}
+
+	/**
+	 * 一覧。page は1始まり。最後のページより大きいときは最後のページを返す（docs/decisions.md #53）。
+	 * 0件のときは page=1・totalPages=0 の空のページ。
+	 */
+	@Transactional(readOnly = true)
+	public SaunaRecordListResponse list(Jwt jwt, String sort, int page) {
+		User user = currentUserResolver.require(jwt);
+		RecordSort recordSort = RecordSort.from(sort);
+		if (page < 1) {
+			throw new BadRequestException("page", "ページの指定が正しくありません");
+		}
+		Page<SaunaRecord> result = findPage(user, recordSort, page);
+		if (page > Math.max(result.getTotalPages(), 1)) {
+			// 0件なら1ページ目（空）、それ以外は最後のページ
+			result = findPage(user, recordSort, Math.max(result.getTotalPages(), 1));
+		}
+		return SaunaRecordListResponse.of(result);
+	}
+
+	private Page<SaunaRecord> findPage(User user, RecordSort sort, int page) {
+		return recordRepository.findByUserId(user.getId(), PageRequest.of(page - 1, PAGE_SIZE, sort.toSort()));
 	}
 
 	/** 他人の記録・存在しない記録は 404（403 にしない）。 */

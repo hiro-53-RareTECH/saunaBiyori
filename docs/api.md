@@ -42,7 +42,7 @@
 
 | 処理 | メソッド・URL | リクエスト | レスポンス | 備考 |
 |---|---|---|---|---|
-| 一覧 | GET /api/sauna-records?sort=new&page=1 | sort: new／old／rating／favorite（既定 new）、page: 1始まり | 200 {records: [{id, saunaName, visitDay, thumbnailUrl, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback}], page, size, totalElements, totalPages} | 1ページ6件。thumbnailUrl は写真がなければ null。並び: new=visit_day desc, id desc／old=visit_day asc, id asc／rating=overall_score desc, id desc／favorite=favorite desc, visit_day desc, id desc |
+| 一覧 | GET /api/sauna-records?sort=new&page=1 | sort: new／old／rating／favorite（既定 new）、page: 1始まり | 200 {records: [{id, saunaName, visitDay, thumbnailUrl, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback}], page, size, totalElements, totalPages} | 1ページ6件。thumbnailUrl は写真がなければ null。並び: new=visit_day desc, id desc／old=visit_day asc, id asc／rating=overall_score desc, id desc／favorite=favorite desc, visit_day desc, id desc。page が最後のページより大きいときは最後のページを返す（レスポンスの page は実際に返したページ）。0件なら page=1・totalPages=0。決めていない sort・page < 1 は 400 |
 | 取得 | GET /api/sauna-records/{id} | | 200 Record<br>404 | 他人の記録・存在しない記録は404 |
 | 作成 | POST /api/sauna-records | {saunaName, visitDay, photoIds, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback} | 201 Record<br>400 | 下の入力ルール参照 |
 | 編集 | PUT /api/sauna-records/{id} | 作成と同じ | 200 Record<br>400 / 404 | photoIds から外れた写真は DB と S3 から削除 |

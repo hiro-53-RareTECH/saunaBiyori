@@ -1,6 +1,7 @@
 package com.saunabiyori.record;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -235,7 +236,162 @@ class SaunaRecordControllerTest {
 				.andExpect(status().isForbidden());
 	}
 
+	// ---- 一覧 ----
+
+	/**
+	 * 並び順の確認用の5件（id は A < B < C < D < E）。同じ訪問日・同じ評価・同じお気に入りを混ぜて、
+	 * 最後の id で順番が決まることを確かめる。
+	 */
+	private void saveSortFixtures() {
+		save(me, "A", "2026-12-01", "4.0", false);
+		save(me, "B", "2026-12-01", "4.5", true);
+		save(me, "C", "2026-11-20", "4.5", false);
+		save(me, "D", "2026-12-05", "3.0", true);
+		save(me, "E", "2026-11-20", "4.0", true);
+	}
+
+	@Test
+	void listSortNewIsVisitDayDescThenIdDesc() throws Exception {
+		saveSortFixtures();
+		list("?sort=new").andExpect(jsonPath("$.records[*].saunaName").value(contains("D", "B", "A", "E", "C")));
+	}
+
+	@Test
+	void listDefaultSortIsNew() throws Exception {
+		saveSortFixtures();
+		list("").andExpect(jsonPath("$.records[*].saunaName").value(contains("D", "B", "A", "E", "C")));
+	}
+
+	@Test
+	void listSortOldIsVisitDayAscThenIdAsc() throws Exception {
+		saveSortFixtures();
+		list("?sort=old").andExpect(jsonPath("$.records[*].saunaName").value(contains("C", "E", "A", "B", "D")));
+	}
+
+	@Test
+	void listSortRatingIsOverallScoreDescThenIdDesc() throws Exception {
+		saveSortFixtures();
+		list("?sort=rating").andExpect(jsonPath("$.records[*].saunaName").value(contains("C", "B", "E", "A", "D")));
+	}
+
+	@Test
+	void listSortFavoriteIsFavoriteFirstThenVisitDayDescThenIdDesc() throws Exception {
+		saveSortFixtures();
+		list("?sort=favorite")
+				.andExpect(jsonPath("$.records[*].saunaName").value(contains("D", "B", "E", "A", "C")));
+	}
+
+	@Test
+	void listReturnsItemFields() throws Exception {
+		long id = createAndGetId(validBody(), sub);
+		list("")
+				.andExpect(jsonPath("$.records", hasSize(1)))
+				.andExpect(jsonPath("$.records[0].id").value(id))
+				.andExpect(jsonPath("$.records[0].saunaName").value("森のサウナ湯屋"))
+				.andExpect(jsonPath("$.records[0].visitDay").value("2026-12-01"))
+				.andExpect(jsonPath("$.records[0].thumbnailUrl").value(nullValue()))
+				.andExpect(jsonPath("$.records[0].saunaRoom").value(4.5))
+				.andExpect(jsonPath("$.records[0].coldBath").value(4.8))
+				.andExpect(jsonPath("$.records[0].relaxationArea").value(4.3))
+				.andExpect(jsonPath("$.records[0].overallScore").value(4.6))
+				.andExpect(jsonPath("$.records[0].favorite").value(false))
+				.andExpect(jsonPath("$.records[0].feedback").value("薪の香りが心地よい"))
+				.andExpect(jsonPath("$.records[0].photos").doesNotExist());
+	}
+
+	@Test
+	void listPagesBySix() throws Exception {
+		// 訪問日をずらした7件（new では 7 → 1 の順）
+		for (int i = 1; i <= 7; i++) {
+			save(me, "記録" + i, "2026-11-0" + i, "3.0", false);
+		}
+		list("?page=1")
+				.andExpect(jsonPath("$.records", hasSize(6)))
+				.andExpect(jsonPath("$.records[0].saunaName").value("記録7"))
+				.andExpect(jsonPath("$.page").value(1))
+				.andExpect(jsonPath("$.size").value(6))
+				.andExpect(jsonPath("$.totalElements").value(7))
+				.andExpect(jsonPath("$.totalPages").value(2));
+		list("?page=2")
+				.andExpect(jsonPath("$.records[*].saunaName").value(contains("記録1")))
+				.andExpect(jsonPath("$.page").value(2))
+				.andExpect(jsonPath("$.totalPages").value(2));
+	}
+
+	@Test
+	void listPageOutOfRangeReturnsLastPage() throws Exception {
+		for (int i = 1; i <= 7; i++) {
+			save(me, "記録" + i, "2026-11-0" + i, "3.0", false);
+		}
+		list("?page=99")
+				.andExpect(jsonPath("$.page").value(2))
+				.andExpect(jsonPath("$.records[*].saunaName").value(contains("記録1")))
+				.andExpect(jsonPath("$.totalPages").value(2));
+	}
+
+	@Test
+	void listWithNoRecordsReturnsEmptyFirstPage() throws Exception {
+		list("?page=3")
+				.andExpect(jsonPath("$.records", hasSize(0)))
+				.andExpect(jsonPath("$.page").value(1))
+				.andExpect(jsonPath("$.size").value(6))
+				.andExpect(jsonPath("$.totalElements").value(0))
+				.andExpect(jsonPath("$.totalPages").value(0));
+	}
+
+	@Test
+	void listDoesNotIncludeOtherUsersRecords() throws Exception {
+		User other = userRepository.save(new User(UUID.randomUUID(), "ほかの人"));
+		save(other, "ほかの人の記録", "2026-12-10", "5.0", true);
+		save(me, "自分の記録", "2026-12-01", "3.0", false);
+
+		for (String sort : List.of("new", "old", "rating", "favorite")) {
+			list("?sort=" + sort)
+					.andExpect(jsonPath("$.records[*].saunaName").value(contains("自分の記録")))
+					.andExpect(jsonPath("$.totalElements").value(1));
+		}
+	}
+
+	@Test
+	void listWithUnknownSortIs400() throws Exception {
+		mockMvc.perform(get("/api/sauna-records?sort=popular").with(as(sub)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").isString())
+				.andExpect(jsonPath("$.errors.sort").isString());
+		mockMvc.perform(get("/api/sauna-records?sort=NEW").with(as(sub)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void listWithInvalidPageIs400() throws Exception {
+		mockMvc.perform(get("/api/sauna-records?page=0").with(as(sub)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.errors.page").isString());
+		mockMvc.perform(get("/api/sauna-records?page=-1").with(as(sub)))
+				.andExpect(status().isBadRequest());
+		mockMvc.perform(get("/api/sauna-records?page=abc").with(as(sub)))
+				.andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void listWithoutProfileIs403() throws Exception {
+		mockMvc.perform(get("/api/sauna-records").with(as(UUID.randomUUID())))
+				.andExpect(status().isForbidden());
+	}
+
 	// ---- 補助 ----
+
+	private ResultActions list(String query) throws Exception {
+		return mockMvc.perform(get("/api/sauna-records" + query).with(as(sub))).andExpect(status().isOk());
+	}
+
+	/** 並び順のテスト用に、値を指定して直接保存する（id は保存した順に大きくなる） */
+	private void save(User owner, String name, String visitDay, String overallScore, boolean favorite) {
+		SaunaRecord record = new SaunaRecord(owner.getId());
+		record.apply(new SaunaRecordRequest(name, LocalDate.parse(visitDay), List.of(), new BigDecimal("3.0"),
+				new BigDecimal("3.0"), new BigDecimal("3.0"), new BigDecimal(overallScore), favorite, null));
+		recordRepository.saveAndFlush(record);
+	}
 
 	private static Map<String, Object> validBody() {
 		Map<String, Object> body = new LinkedHashMap<>();

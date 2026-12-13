@@ -1,0 +1,177 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RecordListItem, RecordPage } from '../api/records'
+import { renderRoute } from '../test/renderRoute'
+
+vi.mock('aws-amplify/auth')
+
+const fetchMock = vi.fn<typeof fetch>()
+
+function item(id: number, overrides: Partial<RecordListItem> = {}): RecordListItem {
+  return {
+    id,
+    saunaName: `サウナ${id}`,
+    visitDay: '2026-09-20',
+    thumbnailUrl: null,
+    saunaRoom: 4.5,
+    coldBath: 4.8,
+    relaxationArea: 4.3,
+    overallScore: 4.6,
+    favorite: false,
+    feedback: null,
+    ...overrides,
+  }
+}
+
+function pageOf(records: RecordListItem[], page = 1, totalPages = 1): RecordPage {
+  return { records, page, size: 6, totalElements: records.length, totalPages }
+}
+
+function json(body: unknown) {
+  return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+}
+
+/** API を呼んだ URL（/api/sauna-records?sort=...&page=...）の一覧 */
+function requestedUrls() {
+  return fetchMock.mock.calls.map(([url]) => url as string)
+}
+
+/** 一覧はリクエストの sort・page に応じて返すページを決める。閲覧（/api/sauna-records/{id}）は記録を返す */
+function respondWith(handler: (sort: string, page: number) => RecordPage) {
+  fetchMock.mockImplementation(async (url) => {
+    const { pathname, searchParams } = new URL(url as string, 'http://localhost')
+    const detail = /^\/api\/sauna-records\/(\d+)$/.exec(pathname)
+    if (detail) {
+      const record = { ...item(Number(detail[1])), photos: [] }
+      return json(record)
+    }
+    return json(handler(searchParams.get('sort')!, Number(searchParams.get('page'))))
+  })
+}
+
+describe('RecordList', () => {
+  beforeEach(() => {
+    vi.mocked(getCurrentUser).mockResolvedValue({ userId: 'sub-1', username: 'sub-1' })
+    vi.mocked(fetchAuthSession).mockResolvedValue({})
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('scrollTo', vi.fn())
+    fetchMock.mockReset()
+  })
+
+  it('記録のカードを表示する（評価・感想・写真のプレースホルダー）', async () => {
+    respondWith(() =>
+      pageOf([item(1, { saunaName: '森のサウナ湯屋', favorite: true, feedback: '薪ストーブの香りが最高' }), item(2)]),
+    )
+    renderRoute('/records')
+
+    const card = (await screen.findByRole('link', { name: '森のサウナ湯屋' })).closest('article')!
+    const c = within(card)
+    expect(c.getByText('2026.09.20')).toBeInTheDocument()
+    expect(c.getByLabelText('総合評価 4.6')).toBeInTheDocument()
+    expect(c.getByText('サウナ室 4.5')).toBeInTheDocument()
+    expect(c.getByText('水風呂 4.8')).toBeInTheDocument()
+    expect(c.getByText('休憩 4.3')).toBeInTheDocument()
+    expect(c.getByText('薪ストーブの香りが最高')).toHaveClass('line-clamp-2')
+    expect(c.getByRole('img', { name: '写真はありません' })).toBeInTheDocument()
+    expect(c.getByRole('button', { name: 'お気に入り登録済み' })).toBeInTheDocument()
+    expect(c.getByRole('button', { name: '編集' })).toBeInTheDocument()
+    expect(c.getByRole('button', { name: '削除' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'お気に入り未登録' })).toBeInTheDocument()
+    expect(requestedUrls()[0]).toBe('/api/sauna-records?sort=new&page=1')
+    // 1ページだけならページ番号は出さない
+    expect(screen.queryByRole('navigation', { name: 'ページ' })).not.toBeInTheDocument()
+  })
+
+  it('URL の sort・page で API を呼ぶ（リロードしても状態が保たれる）', async () => {
+    respondWith((_, page) => pageOf([item(7)], page, 2))
+    renderRoute('/records?sort=rating&page=2')
+
+    await screen.findByRole('link', { name: 'サウナ7' })
+    expect(requestedUrls()[0]).toBe('/api/sauna-records?sort=rating&page=2')
+    expect(screen.getByRole('button', { name: '評価が高い順' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '2ページ目' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('ページ番号を押すとそのページを表示する', async () => {
+    respondWith((_, page) => pageOf(page === 1 ? [1, 2, 3, 4, 5, 6].map((id) => item(id)) : [item(7)], page, 2))
+    const { router } = renderRoute('/records')
+    await screen.findByRole('link', { name: 'サウナ1' })
+
+    await userEvent.click(screen.getByRole('button', { name: '2ページ目' }))
+
+    expect(await screen.findByRole('link', { name: 'サウナ7' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?sort=new&page=2')
+    expect(requestedUrls()).toContain('/api/sauna-records?sort=new&page=2')
+  })
+
+  it('並び替えると1ページ目に戻る', async () => {
+    respondWith((sort, page) => pageOf([item(sort === 'favorite' ? 10 : page)], page, 2))
+    const { router } = renderRoute('/records?sort=new&page=2')
+    await screen.findByRole('link', { name: 'サウナ2' })
+
+    await userEvent.click(screen.getByRole('button', { name: 'お気に入り優先' }))
+
+    expect(await screen.findByRole('link', { name: 'サウナ10' })).toBeInTheDocument()
+    expect(router.state.location.search).toBe('?sort=favorite&page=1')
+    expect(requestedUrls()).toContain('/api/sauna-records?sort=favorite&page=1')
+    expect(screen.getByRole('button', { name: 'お気に入り優先' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: '新しい順' })).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('範囲外のページは、返ってきた最後のページに URL を直す', async () => {
+    respondWith(() => pageOf([item(7)], 2, 2))
+    const { router } = renderRoute('/records?sort=old&page=99')
+
+    await screen.findByRole('link', { name: 'サウナ7' })
+    await waitFor(() => expect(router.state.location.search).toBe('?sort=old&page=2'))
+    expect(screen.getByRole('button', { name: '2ページ目' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('決めていない sort・page は 新しい順・1ページ目 として扱う', async () => {
+    respondWith((_, page) => pageOf([item(1)], page, 1))
+    const { router } = renderRoute('/records?sort=popular&page=abc')
+
+    await screen.findByRole('link', { name: 'サウナ1' })
+    expect(requestedUrls()[0]).toBe('/api/sauna-records?sort=new&page=1')
+    await waitFor(() => expect(router.state.location.search).toBe('?sort=new&page=1'))
+  })
+
+  it('0件なら「まだ記録がありません」と作成ボタンを表示する', async () => {
+    respondWith(() => pageOf([], 1, 0))
+    const { router } = renderRoute('/records')
+
+    expect(await screen.findByText('まだ記録がありません')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '記録を作成する' }))
+    expect(router.state.location.pathname).toBe('/records/new')
+  })
+
+  it('カードを押すと閲覧画面へ移動する', async () => {
+    respondWith(() => pageOf([item(5)]))
+    const { router } = renderRoute('/records')
+
+    await userEvent.click(await screen.findByRole('link', { name: 'サウナ5' }))
+    expect(router.state.location.pathname).toBe('/records/5')
+    expect(await screen.findByRole('heading', { level: 1, name: 'サウナ5' })).toBeInTheDocument()
+  })
+
+  it('右上の人のアイコンでマイページ、＋で作成画面へ移動する', async () => {
+    respondWith(() => pageOf([item(1)]))
+    const { router } = renderRoute('/records')
+    await screen.findByRole('link', { name: 'サウナ1' })
+
+    await userEvent.click(screen.getByRole('link', { name: 'マイページ' }))
+    expect(await screen.findByRole('heading', { name: 'マイページ（準備中）' })).toBeInTheDocument()
+
+    await router.navigate('/records')
+    await userEvent.click(await screen.findByRole('link', { name: '記録を作成' }))
+    expect(router.state.location.pathname).toBe('/records/new')
+  })
+
+  it('読み込めなければエラーを表示する', async () => {
+    fetchMock.mockResolvedValue(new Response('{}', { status: 500 }))
+    renderRoute('/records')
+    expect(await screen.findByText(/記録を読み込めませんでした/)).toBeInTheDocument()
+  })
+})

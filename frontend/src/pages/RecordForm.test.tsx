@@ -147,7 +147,7 @@ describe('RecordForm（作成）', () => {
 
   it('× で前の画面に戻る', async () => {
     const { router } = renderRoute('/records')
-    await screen.findByRole('heading', { name: 'サウナ記録一覧（準備中）' })
+    await screen.findByRole('heading', { name: 'サウナ記録一覧' })
     await router.navigate('/records/new')
     await screen.findByRole('heading', { name: 'サウナ記録を作成' })
 

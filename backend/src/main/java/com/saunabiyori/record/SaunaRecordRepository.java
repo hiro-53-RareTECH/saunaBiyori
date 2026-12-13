@@ -1,6 +1,8 @@
 package com.saunabiyori.record;
 
 import java.util.Optional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface SaunaRecordRepository extends JpaRepository<SaunaRecord, Long> {
@@ -9,4 +11,7 @@ public interface SaunaRecordRepository extends JpaRepository<SaunaRecord, Long> 
 	Optional<SaunaRecord> findByIdAndUserId(Long id, Long userId);
 
 	long countByUserId(Long userId);
+
+	/** 一覧。並び順とページは Pageable で指定する（RecordSort）。 */
+	Page<SaunaRecord> findByUserId(Long userId, Pageable pageable);
 }
