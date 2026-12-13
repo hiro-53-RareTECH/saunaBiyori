@@ -1,0 +1,13 @@
+#!/usr/bin/env node
+import { App, Tags } from 'aws-cdk-lib';
+import { AuthStack } from '../lib/auth-stack';
+import { REGION, resolveEnvName } from '../lib/config';
+
+const app = new App();
+const envName = resolveEnvName(app.node.tryGetContext('env'));
+const env = { account: process.env.CDK_DEFAULT_ACCOUNT, region: REGION };
+
+Tags.of(app).add('Project', 'saunaBiyori');
+Tags.of(app).add('Env', envName);
+
+new AuthStack(app, `SaunaBiyori-${envName}-Auth`, { env, envName });
