@@ -29,9 +29,10 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	ResponseEntity<ErrorResponse> handleValidation(MethodArgumentNotValidException e) {
 		Map<String, String> errors = new LinkedHashMap<>();
-		// 1つの項目に複数のエラーがあるときは最初のものだけ返す
+		// 1つの項目に複数のエラーがあるときは最初のものだけ返す。
+		// リストの要素のエラー（photoIds[1] など）は項目名（photoIds）にまとめる
 		e.getBindingResult().getFieldErrors()
-				.forEach(fe -> errors.putIfAbsent(fe.getField(), fe.getDefaultMessage()));
+				.forEach(fe -> errors.putIfAbsent(fe.getField().replaceFirst("\\[.*$", ""), fe.getDefaultMessage()));
 		return ResponseEntity.badRequest().body(new ErrorResponse("入力内容に誤りがあります", errors));
 	}
 

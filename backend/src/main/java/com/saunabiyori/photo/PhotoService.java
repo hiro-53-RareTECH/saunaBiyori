@@ -7,8 +7,13 @@ import com.saunabiyori.profile.User;
 import com.saunabiyori.storage.StorageService;
 import com.saunabiyori.storage.StorageService.ObjectInfo;
 import java.time.Duration;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +27,9 @@ public class PhotoService {
 
 	/** 署名付きURL（アップロード用）の有効期間 */
 	static final Duration UPLOAD_URL_TTL = Duration.ofMinutes(5);
+
+	/** 署名付きURL（表示用）の有効期間（docs/api.md） */
+	static final Duration VIEW_URL_TTL = Duration.ofHours(1);
 
 	/** 受け付ける形式と、S3 のキーの拡張子 */
 	private static final Map<String, String> EXTENSIONS = Map.of("image/jpeg", "jpg", "image/png", "png");
@@ -76,5 +84,60 @@ public class PhotoService {
 			throw new BadRequestException("file", "ファイルの形式が正しくありません");
 		}
 		photo.markUploaded(Math.toIntExact(object.size()));
+	}
+
+	/**
+	 * 記録の作成・編集で photoIds に指定できる写真か確認し、photoIds の順で返す。
+	 * 使える写真は、自分の写真で UPLOADED、かつ他の記録に紐づいていないもの（編集時はこの記録のものも可）。
+	 * 1枚でも使えなければ 400。記録を保存・変更する前に呼ぶ（400 のときに何も変えないため）。
+	 *
+	 * @param recordId 編集する記録の id。作成時は null
+	 */
+	@Transactional(readOnly = true)
+	public List<SaunaPhoto> requireUsable(Long userId, Long recordId, List<Long> photoIds) {
+		if (new HashSet<>(photoIds).size() != photoIds.size()) {
+			throw new BadRequestException("photoIds", "同じ写真が重複しています");
+		}
+		Map<Long, SaunaPhoto> found = photoIds.isEmpty() ? Map.of()
+				: photoRepository.findByIdInAndUserId(photoIds, userId).stream()
+						.collect(Collectors.toMap(SaunaPhoto::getId, Function.identity()));
+		return photoIds.stream().map(id -> {
+			SaunaPhoto photo = found.get(id);
+			// 他人の写真・存在しない写真・他の記録の写真は区別せずに同じエラーにする
+			if (photo == null || (photo.getSaunaRecordId() != null && !photo.getSaunaRecordId().equals(recordId))) {
+				throw new BadRequestException("photoIds", "選べない写真が含まれています");
+			}
+			if (photo.getStatus() != PhotoStatus.UPLOADED) {
+				throw new BadRequestException("photoIds", "アップロードが完了していない写真があります");
+			}
+			return photo;
+		}).toList();
+	}
+
+	/**
+	 * requireUsable で確認した写真を、並び順（先頭がサムネイル。sort_order 0〜4）で記録に紐づける。
+	 * この記録の写真で photos に含まれないものは、DB の行を削除し、S3 のオブジェクトはコミット後に削除する。
+	 */
+	@Transactional
+	public void attachToRecord(Long recordId, List<SaunaPhoto> photos) {
+		Set<Long> keep = photos.stream().map(SaunaPhoto::getId).collect(Collectors.toSet());
+		List<SaunaPhoto> removed = photoRepository.findBySaunaRecordIdOrderBySortOrderAsc(recordId).stream()
+				.filter(photo -> !keep.contains(photo.getId()))
+				.toList();
+		photoRepository.deleteAll(removed);
+		storageService.deleteAfterCommit(removed.stream().map(SaunaPhoto::getS3Key).toList());
+
+		for (int i = 0; i < photos.size(); i++) {
+			photos.get(i).attachTo(recordId, i);
+		}
+		photoRepository.flush();
+	}
+
+	/** 記録の写真を表示順で、表示用の署名付きURLを付けて返す。記録は呼び出し側で自分のものか確認済みのものを渡す。 */
+	@Transactional(readOnly = true)
+	public List<PhotoUrl> photosOf(Long recordId) {
+		return photoRepository.findBySaunaRecordIdOrderBySortOrderAsc(recordId).stream()
+				.map(photo -> new PhotoUrl(photo.getId(), storageService.presignGet(photo.getS3Key(), VIEW_URL_TTL)))
+				.toList();
 	}
 }

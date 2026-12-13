@@ -24,7 +24,7 @@ public class SaunaPhoto {
 	@Column(name = "user_id", nullable = false, updatable = false)
 	private Long userId;
 
-	/** 記録の投稿前は null（記録との紐づけは 3章の2項目目） */
+	/** 記録の投稿前は null。記録の作成・編集で PhotoService.attachToRecord が設定する */
 	@Column(name = "sauna_record_id")
 	private Long saunaRecordId;
 
@@ -67,6 +67,12 @@ public class SaunaPhoto {
 	public void markUploaded(int actualSize) {
 		this.fileSize = actualSize;
 		this.status = PhotoStatus.UPLOADED;
+	}
+
+	/** 記録に紐づけ、表示順（0 がサムネイル）を設定する。 */
+	public void attachTo(Long recordId, int sortOrder) {
+		this.saunaRecordId = recordId;
+		this.sortOrder = (short) sortOrder;
 	}
 
 	public Long getId() {

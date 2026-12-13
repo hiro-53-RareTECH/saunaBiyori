@@ -3,9 +3,12 @@ package com.saunabiyori.record;
 import com.saunabiyori.auth.CurrentUserResolver;
 import com.saunabiyori.common.BadRequestException;
 import com.saunabiyori.common.NotFoundException;
+import com.saunabiyori.photo.PhotoService;
+import com.saunabiyori.photo.SaunaPhoto;
 import com.saunabiyori.profile.User;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -20,13 +23,15 @@ public class SaunaRecordService {
 
 	private final SaunaRecordRepository recordRepository;
 	private final CurrentUserResolver currentUserResolver;
+	private final PhotoService photoService;
 	/** 日本時間（common/ClockConfig）。未来日の判定に使う */
 	private final Clock clock;
 
 	public SaunaRecordService(SaunaRecordRepository recordRepository, CurrentUserResolver currentUserResolver,
-			Clock clock) {
+			PhotoService photoService, Clock clock) {
 		this.recordRepository = recordRepository;
 		this.currentUserResolver = currentUserResolver;
+		this.photoService = photoService;
 		this.clock = clock;
 	}
 
@@ -34,31 +39,38 @@ public class SaunaRecordService {
 	public SaunaRecordResponse create(Jwt jwt, SaunaRecordRequest request) {
 		User user = currentUserResolver.require(jwt);
 		requireNotFuture(request.visitDay());
+		// 使えない写真があれば、記録を保存する前に 400
+		List<SaunaPhoto> photos = photoService.requireUsable(user.getId(), null, request.photoIds());
 		SaunaRecord record = new SaunaRecord(user.getId());
 		record.apply(request);
-		return SaunaRecordResponse.of(recordRepository.save(record));
+		recordRepository.save(record);
+		photoService.attachToRecord(record.getId(), photos);
+		return toResponse(record);
 	}
 
 	@Transactional(readOnly = true)
 	public SaunaRecordResponse get(Jwt jwt, Long id) {
 		User user = currentUserResolver.require(jwt);
-		return SaunaRecordResponse.of(findOwn(id, user));
+		return toResponse(findOwn(id, user));
 	}
 
-	/** 編集。他人の記録・存在しない記録は 404。写真機能（3章）までは photoIds は空だけ（docs/decisions.md #50）。 */
+	/** 編集。他人の記録・存在しない記録は 404。photoIds から外れた写真は DB と S3 から削除する（PhotoService.attachToRecord）。 */
 	@Transactional
 	public SaunaRecordResponse update(Jwt jwt, Long id, SaunaRecordRequest request) {
 		User user = currentUserResolver.require(jwt);
 		SaunaRecord record = findOwn(id, user);
 		requireNotFuture(request.visitDay());
+		// 使えない写真があれば、記録を変える前に 400
+		List<SaunaPhoto> photos = photoService.requireUsable(user.getId(), record.getId(), request.photoIds());
 		record.apply(request);
+		photoService.attachToRecord(record.getId(), photos);
 		// updated_at（@UpdateTimestamp）を反映した状態で返すため、ここで書き込む
-		return SaunaRecordResponse.of(recordRepository.saveAndFlush(record));
+		return toResponse(recordRepository.saveAndFlush(record));
 	}
 
 	/**
 	 * 削除。写真の行は ON DELETE CASCADE で消える。
-	 * S3 のオブジェクトの削除は写真機能（3章）で、DB の削除が成功した後に行う。
+	 * S3 のオブジェクトの削除は roadmap 3章の「削除時の S3 オブジェクト削除」で、DB の削除が成功した後に行う。
 	 */
 	@Transactional
 	public void delete(Jwt jwt, Long id) {
@@ -94,6 +106,10 @@ public class SaunaRecordService {
 
 	private Page<SaunaRecord> findPage(User user, RecordSort sort, int page) {
 		return recordRepository.findByUserId(user.getId(), PageRequest.of(page - 1, PAGE_SIZE, sort.toSort()));
+	}
+
+	private SaunaRecordResponse toResponse(SaunaRecord record) {
+		return SaunaRecordResponse.of(record, photoService.photosOf(record.getId()));
 	}
 
 	/** 他人の記録・存在しない記録は 404（403 にしない）。 */
