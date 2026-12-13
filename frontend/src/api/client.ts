@@ -1,6 +1,9 @@
+import { fetchAuthSession } from 'aws-amplify/auth'
+
 /**
  * API を呼ぶ共通の関数。画面から fetch を直接呼ばず、src/api/ の関数を通す。
- * 認証（Authorization: Bearer <アクセストークン>）は 1章（認証）で fetchAuthSession() を使って追加する。
+ * ログイン中は Authorization: Bearer <Cognito のアクセストークン> を付ける。
+ * トークンの期限が切れていれば fetchAuthSession() がリフレッシュトークンで更新する。
  */
 export class ApiError extends Error {
   readonly status: number
@@ -18,6 +21,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   const headers = new Headers(init.headers)
   if (init.body !== undefined && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json')
+  }
+  const { tokens } = await fetchAuthSession()
+  if (tokens?.accessToken) {
+    headers.set('Authorization', `Bearer ${tokens.accessToken.toString()}`)
   }
 
   const res = await fetch(path, { ...init, headers })
