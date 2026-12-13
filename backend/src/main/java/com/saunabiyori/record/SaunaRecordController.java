@@ -54,4 +54,16 @@ public class SaunaRecordController {
 	public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
 		recordService.delete(jwt, id);
 	}
+
+	@PutMapping("/{id}/favorite")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void addFavorite(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+		recordService.setFavorite(jwt, id, true);
+	}
+
+	@DeleteMapping("/{id}/favorite")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void removeFavorite(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+		recordService.setFavorite(jwt, id, false);
+	}
 }

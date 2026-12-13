@@ -76,6 +76,11 @@ public class SaunaRecord {
 		this.feedback = request.feedback() == null || request.feedback().isEmpty() ? null : request.feedback();
 	}
 
+	/** お気に入りの登録・解除（PUT / DELETE /api/sauna-records/{id}/favorite）。 */
+	public void setFavorite(boolean favorite) {
+		this.favorite = favorite;
+	}
+
 	public Long getId() {
 		return id;
 	}
