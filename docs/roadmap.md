@@ -35,7 +35,7 @@
 - frontend: RecordForm の写真欄（「写真の追加は準備中」）、RecordList・RecordDetail の `PhotoPlaceholder`、`api/records.ts` のコメント
 - docs: api.md の編集・削除の備考（「写真機能（3章）までは…」「3章で実装」）
 
-- [ ] 署名付きURLの発行と完了確認（ローカルは compose の s3 サービス＝SeaweedFS）
+- [x] 署名付きURLの発行と完了確認（ローカルは compose の s3 サービス＝SeaweedFS。backend のみ。Content-Length は署名せず complete で確認、違反は削除して 400。テストは実物の s3。decisions #57）
 - [ ] 作成・編集画面の写真選択、並び替え、サムネイル
 - [ ] 一覧・閲覧での表示（署名付きURL）
 - [ ] 削除時の S3 オブジェクト削除、使われなかった写真の定期削除

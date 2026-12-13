@@ -52,10 +52,26 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 20
+      # S3 互換ストレージ（compose の s3 と同じイメージ）。services ではコマンドを変えられないので、
+      # イメージの既定（mini -dir=/data）のまま使う。S3 API は 8333 番（docs/decisions.md #57）
+      s3:
+        image: chrislusf/seaweedfs:4.57
+        env:
+          AWS_ACCESS_KEY_ID: localaccesskey
+          AWS_SECRET_ACCESS_KEY: localsecretkey
+        options: >-
+          --health-cmd "wget -q -O /dev/null http://127.0.0.1:8333/healthz"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 30
     env:
       TEST_DB_URL: jdbc:postgresql://db:5432/sauna_test
       DB_USERNAME: sauna
       DB_PASSWORD: sauna
+      # テスト用バケットはテストの開始時に作る（backend/src/test/resources/application-test.yml）
+      TEST_S3_ENDPOINT: http://s3:8333
+      S3_ACCESS_KEY: localaccesskey
+      S3_SECRET_KEY: localsecretkey
       # コンテナ内の Java はホームを /root とみなすが、actions/cache の ~ は /github/home になる。
       # 置き場所をそろえないとキャッシュが保存されず、毎回 Maven Central から取得して 429 になることがある
       GRADLE_USER_HOME: /github/home/.gradle
