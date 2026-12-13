@@ -47,4 +47,5 @@
 - DB の状態に依存する API のテストは `@SpringBootTest` ＋ `@AutoConfigureMockMvc` ＋ `jwt()` ＋ `@Transactional`（sauna_test）。DB を使わないテスト（入力チェックだけなど）は `@WebMvcTest` でもよい
 - `jwt()` は `JwtDecoder` を通らないので、token_use・client_id の確認は `CognitoAccessTokenValidatorTest`（検証ロジックの単体テスト）で行う
 - 「他人の記録にアクセスすると404」のテストを機能ごとに必ず書く。更新・削除は、相手のデータが変わっていない（消えていない）ことも確かめる
+- S3 を使うテストもモックにせず、compose の s3 のテスト用バケット（`sauna-photos-test`。テストの開始時に無ければ作る）を使う。接続先は `TEST_S3_ENDPOINT`（既定 `http://s3:9000`。署名付きURLもこのホストで作り、テストから実際に PUT する）。テストで置いたオブジェクトは後で削除する
 - 何度呼んでも同じ結果になる API（お気に入りなど）は、2回続けて呼ぶテストを書く

@@ -48,3 +48,6 @@ app:
     bucket: ${S3_BUCKET:sauna-photos}
     endpoint: ${S3_ENDPOINT:}
     public-endpoint: ${S3_PUBLIC_ENDPOINT:}
+    # ローカル（compose の s3）用のキー。本番では設定せず、タスクロールの認証情報を使う
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}

@@ -25,6 +25,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 | PostgreSQL | 18（RDS と同じメジャー） | `compose.yaml`、`.github/workflows/ci.yml` |
 | nginx | 1.30（stable） | `frontend/Dockerfile`、`compose.yaml` |
 | S3 互換（ローカル）/ AWS CLI | SeaweedFS 4.57 / 2.43.7 | `compose.yaml` |
+| AWS SDK for Java（S3） | 2.46.7（BOM） | `backend/build.gradle.kts` |
 | AWS CDK（aws-cdk-lib / CLI） | 2.279.0 / 2.1150.0（TypeScript 6.0 系、ホストの Node 22 以上） | `infra/package.json` |
 
 ## よく使うコマンド

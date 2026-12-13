@@ -4,3 +4,11 @@ spring:
     url: ${TEST_DB_URL:jdbc:postgresql://db:5432/sauna_test}
     username: ${DB_USERNAME:sauna}
     password: ${DB_PASSWORD:sauna}
+
+# テストも compose の s3 サービスを使う（モックにしない）。バケットはテスト用に分け、テストの開始時に無ければ作る。
+# テストはコンテナ内で動くので、署名付きURL（公開用）も s3:9000 で作る（localhost:9000 はコンテナ内から届かない）
+app:
+  s3:
+    bucket: ${TEST_S3_BUCKET:sauna-photos-test}
+    endpoint: ${TEST_S3_ENDPOINT:http://s3:9000}
+    public-endpoint: ${TEST_S3_ENDPOINT:http://s3:9000}

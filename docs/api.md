@@ -63,7 +63,7 @@
 | 処理 | メソッド・URL | リクエスト | レスポンス | 備考 |
 |---|---|---|---|---|
 | アップロードURL発行 | POST /api/photos/upload-url | {contentType, size} | 201 {photoId, uploadUrl} | image/jpeg・image/png、10MBまで。PENDING で仮登録。uploadUrl は5分有効。ブラウザから S3 へ直接 PUT |
-| アップロード完了 | POST /api/photos/{id}/complete | | 204<br>400 ファイルなし・サイズ超過<br>404 | S3 の HeadObject で存在とサイズを確認して UPLOADED に |
+| アップロード完了 | POST /api/photos/{id}/complete | | 204<br>400 ファイルなし・サイズ超過・Content-Type 違い<br>404 | S3 の HeadObject で存在・サイズ・Content-Type（発行時と同じか）を確認して UPLOADED にし、file_size を実際のサイズにする。サイズ超過・Content-Type 違いは S3 のオブジェクトを削除してから 400（行は PENDING のまま）。UPLOADED 済みなら何もせず 204。他人の写真は 404 |
 
 使われなかった写真（sauna_record_id が NULL のまま24時間経過）は、定期処理で DB と S3 から削除する。
 
