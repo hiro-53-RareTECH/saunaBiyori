@@ -2,7 +2,7 @@
 
 ## 構成（パッケージは機能ごと。まだないものは、作るときにこの名前で作る）
 - `auth/` JWTの検証設定（SecurityConfig）、`CurrentUserResolver`（sub → User）
-- `profile/` `record/` `photo/` 各機能の Controller / Service / Repository / DTO / Entity
+- `profile/` `record/` `photo/` 各機能の Controller / Service / Repository / DTO / Entity。使われなかった写真の定期削除は `photo/PhotoCleanupService`（`@Scheduled`。docs/decisions.md #60）
 - `storage/` S3の署名付きURL発行・存在確認・削除（`S3Presigner`, `S3Client`）
 - `common/` 例外とエラーレスポンス（`@RestControllerAdvice`）、`ClockConfig`（日本時間の `Clock`。「今日」は `LocalDate.now(clock)` で求め、テストでは固定した Clock に差し替える）
 - DBマイグレーション: `src/main/resources/db/migration/`（ルールは `.claude/rules/db-migration.md`）

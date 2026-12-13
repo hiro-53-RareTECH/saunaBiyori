@@ -83,5 +83,6 @@ compose.yaml の値には既定値（`${VAR:-既定値}`）を付けているの
 | 最初からやり直す | `docker compose down -v && docker compose up -d --build` |
 | DB に接続 | `docker compose exec db psql -U sauna sauna` |
 | S3 の中身を見る | `docker compose run --rm --entrypoint aws s3-init --endpoint-url http://s3:9000 s3 ls s3://sauna-photos --recursive` |
+| 使われなかった写真の定期削除 | ローカルは1分ごとに、作成から10分たった PENDING・記録に紐づいていない写真を消す（本番の既定は24時間ごと・24時間）。`.env` の `PHOTO_CLEANUP_INTERVAL`・`PHOTO_CLEANUP_RETENTION`（例 `PT5M`）で変え、`docker compose up -d backend`。動いたかは `docker compose logs backend \| grep 使われなかった写真` |
 | 本番と同じイメージで確認 | `docker compose --profile prod-like up --build`（http://localhost:8081） |
 | 止める | `docker compose down`（データも消す: `down -v`） |

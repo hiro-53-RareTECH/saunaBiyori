@@ -46,7 +46,7 @@
 | 取得 | GET /api/sauna-records/{id} | | 200 Record<br>404 | 他人の記録・存在しない記録は404 |
 | 作成 | POST /api/sauna-records | {saunaName, visitDay, photoIds, saunaRoom, coldBath, relaxationArea, overallScore, favorite, feedback} | 201 Record<br>400 | 下の入力ルール参照 |
 | 編集 | PUT /api/sauna-records/{id} | 作成と同じ | 200 Record<br>400 / 404 | photoIds から外れた写真は DB と S3 から削除（S3 は DB のコミット後） |
-| 削除 | DELETE /api/sauna-records/{id} | | 204 / 404 | 写真の行は ON DELETE CASCADE。S3のオブジェクトはアプリで削除（3章で実装） |
+| 削除 | DELETE /api/sauna-records/{id} | | 204 / 404 | 写真の行は ON DELETE CASCADE。S3 のオブジェクトは、先にキーを取得しておき DB のコミット後に削除する。S3 の削除に失敗しても 204（記録 id と残ったキーを ERROR ログに出す。DB の行はもうないので孤立ファイルとして残る。docs/decisions.md #60） |
 | お気に入り登録 | PUT /api/sauna-records/{id}/favorite | | 204 / 404 | 何度呼んでも同じ結果 |
 | お気に入り解除 | DELETE /api/sauna-records/{id}/favorite | | 204 / 404 | 同上 |
 
@@ -65,7 +65,7 @@
 | アップロードURL発行 | POST /api/photos/upload-url | {contentType, size} | 201 {photoId, uploadUrl} | image/jpeg・image/png、10MBまで。PENDING で仮登録。uploadUrl は5分有効。ブラウザから S3 へ直接 PUT |
 | アップロード完了 | POST /api/photos/{id}/complete | | 204<br>400 ファイルなし・サイズ超過・Content-Type 違い<br>404 | S3 の HeadObject で存在・サイズ・Content-Type（発行時と同じか）を確認して UPLOADED にし、file_size を実際のサイズにする。サイズ超過・Content-Type 違いは S3 のオブジェクトを削除してから 400（行は PENDING のまま）。UPLOADED 済みなら何もせず 204。他人の写真は 404 |
 
-使われなかった写真（sauna_record_id が NULL のまま24時間経過）は、定期処理で DB と S3 から削除する。
+使われなかった写真（PENDING のまま、または sauna_record_id が NULL のまま、作成から24時間経過）は、定期処理（1日1回）で DB と S3 から削除する。間隔と「24時間」は設定（`app.photo-cleanup.*`）で変えられる（docs/decisions.md #60）。
 
 ブラウザ側の手順:
 1. ファイル選択時に `POST /api/photos/upload-url` → `{photoId, uploadUrl}`
