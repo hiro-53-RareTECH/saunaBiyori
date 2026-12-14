@@ -7,6 +7,10 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
 
 必要なもの: Docker（Docker Desktop など）と Git だけです。Java や Node.js のインストールは不要です。
 
+- **メモリの目安**: Docker に 4GB 以上を割り当ててください（PC 本体は 8GB 以上）。起動しているだけで合計 約1.4GB、テストを実行すると 約2.5GB 使います（backend が 1〜2GB）。Docker Desktop では Settings → Resources → Memory で確認できます
+- **Apple Silicon の Mac** でも動きます（使っている Docker イメージはすべて linux/arm64 に対応しています）
+- **ディスク**: Docker イメージ・ビルドキャッシュ・依存ライブラリで 約6GB 使います
+
 1. リポジトリを取得する
    ```
    git clone <リポジトリのURL>
@@ -40,7 +44,8 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
 | 画面は出るが API がエラー | `docker compose logs backend` でエラーを確認 |
 | 最初からやり直したい | `docker compose down -v` → `docker compose up --build` |
 | 更新を取り込んだ後に画面がエラー（パッケージが見つからない） | `docker compose exec frontend npm ci` |
-| backend が起動しない（Gradle の lock のエラー） | `docker compose up -d` でもう一度起動する |
+| backend が起動しない（Gradle の lock のエラー、依存ライブラリのダウンロードの一時的なエラー） | `docker compose up -d` でもう一度起動する |
+| Linux で backend が `'/app' does not exist, can't be written to` で止まる | コンテナは UID 1000 のユーザーで動き、マウントしたフォルダに書き込みます。`id -u` が 1000 のユーザーで clone してください（`sudo git clone` しない）。詳しくは docs/dev-environment.md の「ファイルの持ち主」 |
 
 ## ドキュメント
 - 仕様: `docs/`（API: api.md、テーブル: er.md、画面: screens.md、開発環境: dev-environment.md、AWS: architecture.md）
