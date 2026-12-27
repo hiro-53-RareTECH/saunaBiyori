@@ -13,6 +13,8 @@ dist/
 build/
 .gradle/
 cdk.out/
+# CDK の lookup の結果（アカウント ID が入る。Public リポジトリのためコミットしない。docs/decisions.md #70）
+cdk.context.json
 coverage/
 *.tsbuildinfo
 

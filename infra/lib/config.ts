@@ -1,4 +1,5 @@
-export const ENV_NAMES = ['dev', 'prod'] as const;
+// AWS に作る環境は dev の1つだけ（docs/decisions.md #66）
+export const ENV_NAMES = ['dev'] as const;
 export type EnvName = (typeof ENV_NAMES)[number];
 
 export const REGION = 'ap-northeast-1';

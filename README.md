@@ -20,7 +20,7 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
    ```
    cp .env.example .env
    ```
-   `.env` に、開発者から共有された Cognito の dev 用 ID（`USER_POOL_ID`、`USER_POOL_CLIENT_ID`）を記入します。
+   `.env` に Cognito の dev 用 ID（`USER_POOL_ID`、`USER_POOL_CLIENT_ID`）を記入します。値はリポジトリには書いていないので、開発者に問い合わせてください。
    （`.env` がなくても起動はできますが、ログイン・新規登録には Cognito の ID が必要です）
 3. 起動する（初回はイメージの作成に数分かかります）
    ```
