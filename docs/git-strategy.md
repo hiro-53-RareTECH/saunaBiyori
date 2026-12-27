@@ -13,7 +13,7 @@
 4. Pull Requestを作成
 5. コードレビュー・テスト
 6. mainにマージ
-7. 必要に応じて本番環境にデプロイ
+7. デプロイ用ワークフローを承認して AWS（dev）にデプロイ
 
 **developやreleaseなどの中間ブランチを基本的に作らない**
 
@@ -44,6 +44,8 @@
 - main が保護されているので、docs だけの変更（roadmap のチェックなど）もブランチと PR で行う
 
 ### デプロイ
-- main へのマージで、CI がテストを実行し、Docker イメージ（prod ステージ）を作成して ECR に push し、dev 環境にデプロイする（タグはコミットの SHA）
-- 本番環境へのデプロイは、必要なときに GitHub Actions のデプロイ用ワークフローを手動で実行する（GitHub Environments の承認を挟む）
-- 問題があれば、1つ前のイメージのタグでデプロイし直して戻す
+- AWS 上の環境は dev の1つだけ（https://sauna-biyori.com。docs/decisions.md #66）
+- main へのマージで、GitHub Actions のデプロイ用ワークフローが始まる。GitHub の Environments（`dev`）の必須レビュー担当者（開発者本人）が承認すると、Docker イメージ（prod ステージ）を作成して ECR に push し（タグはコミットの SHA）、ECS を更新する（decisions #69）
+- 承認しなければ AWS には何も起きない。デプロイしたくないマージは承認せずに却下する
+- 問題があれば、デプロイ用ワークフローを手動で実行し、1つ前のイメージのタグを指定して戻す（これも承認を挟む）
+- アカウント ID・Cognito の ID などはリポジトリに書かず、GitHub の Variables で渡す（decisions #70）

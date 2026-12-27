@@ -12,7 +12,7 @@
 
 ## 全体図
 ```
-ブラウザ ─①②③─ Route 53（CNAME → ALBのDNS名）
+ブラウザ ─①②③─ Route 53（sauna-biyori.com の Alias → ALB）
    │ HTTPS 443
    ▼
  IGW → ALB（public subnet、TLS終端、ACM、WAF）
@@ -44,7 +44,11 @@ VPC: 10.0.0.0/16
 - DBサブネットは外向き通信なし
 
 ## 入口（DNS・TLS・WAF・ALB）
-- Route 53 でサブドメイン（例: sauna.example.com）の CNAME に ALB のDNS名を登録する。Zone Apex（example.com）を使う場合は Alias レコード
+- アプリは https://sauna-biyori.com （サブドメインなし）で公開する。環境は dev の1つだけ（docs/decisions.md #66・#67）
+- DNS は Route 53 のホストゾーンで管理する。ドメインはお名前.com で取得し、ネームサーバーを Route 53 のホストゾーンのものに変更する
+- ホストゾーンはネームサーバーが変わらないよう CDK では作らず、コンソールで作成したものを ID で参照する（`HostedZone.fromHostedZoneAttributes`。ID は `cdk -c` で渡し、リポジトリに書かない。decisions #68・#70）
+- ドメインそのもの（Zone Apex）に付けるため、CNAME は使えない。ALB へは **Alias レコード**（A・AAAA）で向ける（CDK でホストゾーンに追加する）
+- ACM の証明書（sauna-biyori.com）は同じホストゾーンで DNS 検証する。ネームサーバーの切り替えが終わるまで検証は完了しない（decisions #71）
 - ALB で TLS を終端し、ACM の証明書を関連付ける。HTTP:80 は HTTPS へリダイレクト
 - ALB に AWS WAF（マネージドルール：Common、SQLi、Known bad inputs、IPレート制限）を関連付ける
 - リスナールール（HTTPS:443）
@@ -103,10 +107,11 @@ VPC: 10.0.0.0/16
 - AWS CDK（TypeScript）で全リソースを管理（infra/CLAUDE.md）
 - GitHub Actions（AWSへは OIDC で認証。アクセスキーは保存しない）
   1. PR ごと: frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルド
-  2. main にマージ: テスト → frontend・backend それぞれ Docker イメージ（prod ステージ）を作成 → ECR に push（タグはコミットのSHA）→ dev 環境の ECS サービスを更新
-  3. 本番デプロイ: デプロイ用ワークフローを手動で実行（GitHub Environments の承認あり）→ 指定したタグのイメージでタスク定義を更新 → ECS サービスを更新（ローリング更新、サーキットブレーカー有効）。問題があれば1つ前のタグで実行し直して戻す
-  4. infra に変更があるときだけ `cdk deploy`（手動承認を挟む）
-  5. Flyway のマイグレーションは Spring の起動時に実行
+  2. main にマージ: デプロイ用ワークフローが始まり、GitHub Environments（`dev`）の必須レビュー担当者の承認を待つ → 承認後、frontend・backend それぞれ Docker イメージ（prod ステージ）を作成 → ECR に push（タグはコミットのSHA）→ タスク定義を更新 → ECS サービスを更新（ローリング更新、サーキットブレーカー有効）。AWS の環境は dev の1つだけ（decisions #66・#69）
+  3. 戻すとき: デプロイ用ワークフローを手動で実行し、1つ前のタグを指定する（これも承認を挟む）
+  4. OIDC のロールは Environment `dev` のジョブからだけ引き受けられるようにする（承認前に AWS に触れない）。アカウント ID・Cognito の ID などは GitHub の Variables で渡す（decisions #70）
+  5. infra に変更があるときだけ `cdk deploy`（人間が実行する）
+  6. Flyway のマイグレーションは Spring の起動時に実行
 - ブランチ・PR の運用は docs/git-strategy.md
 
 ## コストの注意（短期公開用）

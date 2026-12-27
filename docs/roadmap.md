@@ -49,15 +49,27 @@
 - [x] メールアドレス変更（確認コード）、パスワード変更、ログアウト（frontend だけ。確認まで元のメールアドレスを表示、Cognito のエラーは日本語。decisions #63）
 
 ## 5. AWSへのデプロイ
-- [ ] frontend: nginx.conf（try_files、/healthz）と prod ステージの確認
-- [ ] frontend: nginx のキャッシュ設定（`index.html` は no-cache、`/assets/` は長期キャッシュ）
-- [ ] backend: /actuator/health、ALB 配下の設定、DB認証情報のローテーション対応
-- [ ] docker compose の prod-like プロファイルで nginx + Spring を確認
-- [ ] infra: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）
-- [ ] infra: DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
-- [ ] infra: AppStack（ECR、ECS 2サービス、ALB のルールと JWT 検証、ACM、WAF、Route 53）
-- [ ] GitHub Actions（OIDC）: main へのマージでイメージを作成して ECR に push し、dev の ECS を更新。本番デプロイは手動実行のワークフロー（GitHub Environments の承認あり）
-- [ ] ECS Exec で接続できるか確認、予算アラート
+AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開する（decisions #66〜#71）。1ブランチ = 下の1項目。上から順に進める。
+リポジトリは Public なので、AWS のアカウント ID・Route 53 のホストゾーン ID・Cognito の ID はリポジトリに書かない（ローカルは `.env` と `cdk -c`、CI は GitHub の Variables。decisions #70）。
+5-3 の `cdk deploy` は、ドメインの登録とネームサーバーの切り替えが終わり、5-4 にすぐ進めるようになってから行う（decisions #71）。
+
+- [ ] 5-1 `feature/prod-readiness`: アプリ側の本番準備（AWS には何も作らない）
+  - frontend: nginx.conf（try_files、/healthz）と prod ステージの確認、キャッシュ設定（`index.html` は no-cache、`/assets/` は長期キャッシュ）
+  - backend: /actuator/health、ALB 配下の設定（forward-headers・graceful shutdown）、DB 認証情報のローテーション対応
+  - docker compose の prod-like プロファイルで nginx + Spring を確認
+- [ ] 5-2 `feature/ci`: デプロイの前提になる CI の見直し（PR ごとの CI は 0章で作成済み）
+  - prod イメージのビルドに Cognito の ID（`VITE_*`）を GitHub の Variables から渡せるようにする
+  - infra の `cdk synth`（ダミーの context）を CI で確認、秘密情報のスキャンを追加（Public リポジトリのため）
+- [ ] 5-3 `feature/infra-network-data`: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）、DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
+  - ホストゾーン ID・ドメイン名などを `-c` で受け取る仕組み（`lib/config.ts`）。`cdk.context.json` はアカウント ID が入るのでコミットしない
+  - `cdk diff` まで。deploy はドメインとネームサーバーの準備ができてから人間が行う
+- [ ] 5-4 `feature/infra-app`: AppStack（ECR、ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）
+  - ホストゾーンはコンソールで作成済みのものを ID で参照する（CDK では作らない）。Cognito は既存の dev のユーザープール
+  - 最初のイメージは 5-5 のワークフローがまだないので、手動で ECR に push してから ECS サービスを作る
+- [ ] 5-5 `feature/deploy-workflow`: GitHub Actions（OIDC）のデプロイ用ワークフロー
+  - main へのマージでワークフローが始まり、GitHub の Environments（dev）の必須レビュー担当者が承認したら、イメージを作成して ECR に push（タグはコミットの SHA）→ ECS を更新
+  - 手動実行（タグを指定）で1つ前のイメージに戻せる（これも承認を挟む）。OIDC のロール（CDK）は Environment `dev` のジョブからだけ引き受けられるようにする（承認前に AWS に触れない）
+- [ ] 5-6 `feature/ops`: ECS Exec で接続できるか確認、予算アラート（AWS Budgets）、使わない期間の停止と公開終了時の削除の手順
 
 ## 6. 運用
 - [ ] S3 にあって DB にない孤立ファイルの掃除（定期処理）（記録の削除などで S3 の削除に失敗したもの。ERROR ログ「S3 のオブジェクトを削除できませんでした」で見つかる。decisions #60）。アップロードしたがプロフィールに設定しなかった画像（`users/{id}/profile/` のうち users.profile_image_key にないもの。decisions #62）も対象
