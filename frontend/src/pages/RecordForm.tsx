@@ -96,13 +96,13 @@ function EditRecordForm({ idParam }: { idParam: string }) {
   const header = <FormHeader title="サウナ記録を編集" onClose={close} />
   if (id === null || (query.error instanceof ApiError && query.error.status === 404)) {
     return (
-      <PageLayout header={header}>
+      <PageLayout header={header} width="medium">
         <RecordNotFound />
       </PageLayout>
     )
   }
   return (
-    <PageLayout header={header}>
+    <PageLayout header={header} width="medium">
       {query.isError ? (
         <FormAlert>記録を読み込めませんでした。時間をおいてもう一度お試しください</FormAlert>
       ) : (
@@ -207,6 +207,7 @@ function RecordFormBody({ recordId, initial, initialPhotos, photosFetchedAt }: B
 
   return (
     <PageLayout
+      width="medium"
       header={<FormHeader title={isEdit ? 'サウナ記録を編集' : 'サウナ記録を作成'} onClose={close} />}
     >
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-6">

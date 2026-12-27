@@ -158,10 +158,10 @@ export default function RecordList() {
   )
 
   return (
-    <PageLayout header={header}>
+    <PageLayout header={header} width="wide">
       <h1 className="sr-only">サウナ記録一覧</h1>
 
-      <div className="-mx-6 flex gap-2 overflow-x-auto px-6 pb-1" role="group" aria-label="並び替え">
+      <div className="-mx-6 flex gap-2 overflow-x-auto px-6 pb-1 md:-mx-10 md:px-10" role="group" aria-label="並び替え">
         {RECORD_SORT_KEYS.map((key) => (
           <button
             key={key}
@@ -192,9 +192,9 @@ export default function RecordList() {
           </div>
         ) : (
           <>
-            <ul className="flex flex-col gap-4">
+            <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               {query.data.records.map((record) => (
-                <li key={record.id}>
+                <li key={record.id} className="flex">
                   <RecordCard
                     record={record}
                     onToggleFavorite={() => toggleFavorite.mutate({ id: record.id, favorite: !record.favorite })}
@@ -212,7 +212,7 @@ export default function RecordList() {
       <Link
         to="/records/new"
         aria-label="記録を作成"
-        className="fixed right-[max(1.5rem,calc(50%-195px+1.5rem))] bottom-8 inline-flex size-14 items-center justify-center rounded-full bg-primary text-white shadow-button hover:brightness-95"
+        className="fixed right-[max(1.5rem,calc(50%-195px+1.5rem))] bottom-8 md:right-[max(2.5rem,calc(50%-24rem+2.5rem))] lg:right-[max(2.5rem,calc(50%-36rem+2.5rem))] md:bottom-16 inline-flex size-14 items-center justify-center rounded-full bg-primary text-white shadow-button hover:brightness-95"
       >
         <PlusIcon className="size-6" />
       </Link>
@@ -243,7 +243,7 @@ function RecordCard({
 }) {
   const thumbnailClass = 'size-24 shrink-0 rounded-field [&>svg]:w-10'
   return (
-    <article className="relative flex gap-3 rounded-card bg-surface p-4 shadow-card">
+    <article className="relative flex flex-1 gap-3 rounded-card bg-surface p-4 shadow-card">
       {/* サムネイル（sort_order 0 の写真）。写真がなければプレースホルダー */}
       {record.thumbnailUrl ? (
         <PhotoImage

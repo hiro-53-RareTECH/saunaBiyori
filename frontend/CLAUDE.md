@@ -19,7 +19,7 @@
 - メールアドレス・パスワードの変更は Amplify から Cognito を直接呼ぶ（Spring は通さない）。メールアドレスは確認コードの確認が終わるまで元のアドレスを表示する（keepOriginal）。Cognito のエラーは `authErrorMessage` で日本語にし、同じ例外でも場面で意味が違うもの（NotAuthorizedException など）は言い換える（docs/decisions.md #63）
 - ログアウト時は TanStack Query のキャッシュを `queryClient.clear()` で消してから `/` へ移動する
 - 写真は docs/api.md の手順で、署名付きURLへブラウザから直接 PUT する（Authorization は付けない。`apiFetch` を通さない）。S3 の画像は `PhotoImage` で表示する（プロフィール画像も同じ。docs/decisions.md #61）
-- スマホ幅（390px）を基準にデザインする。見た目は docs/screens/*.png に合わせる
+- スマホ幅（390px）を基準にデザインする。見た目は docs/screens/*.png に合わせる。タブレット・PC（Tailwind の `md`・`lg`）では `PageLayout` が枠線つきのパネルになり、幅は `width`（narrow・medium・wide）で決める。端まで広げる要素は `-mx-6 md:-mx-10`（docs/decisions.md #65）
 - スタイルは Tailwind CSS。色・フォント・角丸・影は `src/index.css` の `@theme` のトークンを使い、色コードを直接書かない。フォントは `@fontsource` で読み込む（CDN は使わない）
 - React Router は v8。`react-router` から import する（`react-router-dom` は使わない）
 - TypeScript は 6.0 系のまま。typescript-eslint が 7 に対応するまで上げない（docs/decisions.md #27）
