@@ -113,7 +113,7 @@ export default function RecordDetail() {
 
   return (
     <PageLayout>
-      {/* 写真の枠。下のシートが重なる分、点はその上に出す */}
+      {/* 写真の枠。下の内容は重ねず、写真を下端まで表示する（docs/decisions.md #64） */}
       <div className="relative -mx-6 -mt-6">
         <PhotoCarousel photos={record.photos} onPhotoError={handlePhotoError} />
         <div className="absolute top-6 left-6">
@@ -130,7 +130,7 @@ export default function RecordDetail() {
         </button>
       </div>
 
-      <div className="relative -mx-6 -mt-6 flex flex-col gap-6 rounded-t-card bg-cream px-6 pt-6">
+      <div className="flex flex-col gap-6 pt-6">
         <FormAlert>
           {favoriteFailed ? 'お気に入りを変更できませんでした。時間をおいてもう一度お試しください' : undefined}
         </FormAlert>
@@ -240,7 +240,7 @@ function PhotoCarousel({ photos, onPhotoError }: { photos: SaunaRecord['photos']
         ))}
       </div>
       {photos.length > 1 && (
-        <div className="absolute inset-x-0 bottom-8 flex justify-center gap-1">
+        <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1">
           {photos.map((photo, index) => (
             <button
               key={photo.id}

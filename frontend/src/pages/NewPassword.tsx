@@ -10,14 +10,16 @@ import { ScreenHeader } from '../components/ScreenHeader'
 import { TextField } from '../components/TextField'
 import { authErrorMessage } from '../auth/errors'
 import { requestPasswordReset } from '../auth/requestPasswordReset'
+import { validateNewPassword } from '../lib/password'
 
 type Fields = 'code' | 'password' | 'passwordConfirm'
 type Values = Record<Fields, string>
 
-function validate(v: Values): Partial<Record<Fields, string>> {
+function validate(v: Values, email: string): Partial<Record<Fields, string>> {
   const errors: Partial<Record<Fields, string>> = {}
   if (!/^\d{6}$/.test(v.code.trim())) errors.code = '6桁の確認コードを入力してください'
-  if (v.password.length < 8) errors.password = 'パスワードは8文字以上で入力してください'
+  const passwordError = validateNewPassword(v.password, { email })
+  if (passwordError) errors.password = passwordError
   if (v.password !== v.passwordConfirm) errors.passwordConfirm = 'パスワードが一致しません'
   return errors
 }
@@ -67,7 +69,7 @@ function NewPasswordForm({ email }: { email: string }) {
 
   function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    const next = validate(values)
+    const next = validate(values, email)
     setErrors(next)
     if (Object.keys(next).length > 0) return
     resend.reset()

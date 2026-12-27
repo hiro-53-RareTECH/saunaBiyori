@@ -6,7 +6,7 @@ import { cognitoError, renderRoute } from '../test/renderRoute'
 
 vi.mock('aws-amplify/auth')
 
-async function fill({ password = 'password123', passwordConfirm = 'password123' } = {}) {
+async function fill({ password = 'totonou-2026', passwordConfirm = 'totonou-2026' } = {}) {
   await screen.findByRole('heading', { name: 'はじめまして' })
   await userEvent.type(screen.getByLabelText('ユーザー名'), 'サウナ太郎')
   await userEvent.type(screen.getByLabelText('メールアドレス'), 'taro@example.com')
@@ -32,7 +32,7 @@ describe('SignUp', () => {
     expect(router.state.location.search).toBe('?email=taro%40example.com')
     expect(signUp).toHaveBeenCalledWith({
       username: 'taro@example.com',
-      password: 'password123',
+      password: 'totonou-2026',
       options: {
         userAttributes: { email: 'taro@example.com', preferred_username: 'サウナ太郎' },
         autoSignIn: true,
@@ -53,6 +53,18 @@ describe('SignUp', () => {
     await fill({ password: 'short', passwordConfirm: 'short' })
 
     expect(screen.getByLabelText('パスワード')).toHaveAccessibleDescription('パスワードは8文字以上で入力してください')
+    expect(signUp).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['19900101', '生年月日などの日付を含むパスワードは使えません'],
+    ['password1', 'よく使われていて推測されやすいパスワードは使えません'],
+    ['taro-sauna', 'メールアドレスやユーザー名を含むパスワードは使えません'],
+  ])('推測されやすいパスワード（%s）だと signUp を呼ばずにエラーを表示する', async (password, message) => {
+    renderRoute('/signup')
+    await fill({ password, passwordConfirm: password })
+
+    expect(screen.getByLabelText('パスワード')).toHaveAccessibleDescription(message)
     expect(signUp).not.toHaveBeenCalled()
   })
 
