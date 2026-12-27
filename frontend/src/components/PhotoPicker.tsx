@@ -40,7 +40,7 @@ export function PhotoPicker({ photos, error }: Props) {
         aria-label="写真を選ぶ"
         onChange={handleChange}
       />
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-3 gap-2 md:grid-cols-5">
         {items.map((item, index) => (
           <PhotoSlot
             key={item.key}

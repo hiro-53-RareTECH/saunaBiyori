@@ -12,6 +12,7 @@
 @theme {
   /* 色 */
   --color-cream: #faf5ec; /* 画面の背景 */
+  --color-backdrop: #efe4d3; /* タブレット・PC で画面の枠の外側 */
   --color-surface: #ffffff; /* カード・入力欄 */
   --color-ink: #3b2f2a; /* 本文の文字 */
   --color-muted: #8c7d70; /* 補足の文字・プレースホルダー */
@@ -40,6 +41,11 @@
     color: var(--color-ink);
     font-family: var(--font-body);
     -webkit-font-smoothing: antialiased;
+
+    /* タブレット・PC では画面の枠（PageLayout）の外側を少し濃くして、枠との境界を見せる */
+    @variant md {
+      background-color: var(--color-backdrop);
+    }
   }
 
   h1,

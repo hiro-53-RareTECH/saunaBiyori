@@ -85,7 +85,7 @@ export default function RecordDetail() {
 
   if (id === null || (query.error instanceof ApiError && query.error.status === 404)) {
     return (
-      <PageLayout header={<BackButton to="/records" />}>
+      <PageLayout header={<BackButton to="/records" />} width="medium">
         <RecordNotFound />
       </PageLayout>
     )
@@ -93,7 +93,7 @@ export default function RecordDetail() {
 
   if (query.isError) {
     return (
-      <PageLayout header={<BackButton to="/records" />}>
+      <PageLayout header={<BackButton to="/records" />} width="medium">
         <FormAlert>記録を読み込めませんでした。時間をおいてもう一度お試しください</FormAlert>
       </PageLayout>
     )
@@ -101,7 +101,7 @@ export default function RecordDetail() {
 
   if (!query.data) {
     return (
-      <PageLayout header={<BackButton to="/records" />}>
+      <PageLayout header={<BackButton to="/records" />} width="medium">
         <p role="status" className="text-center text-sm text-muted">
           読み込み中…
         </p>
@@ -112,11 +112,11 @@ export default function RecordDetail() {
   const record = query.data
 
   return (
-    <PageLayout>
+    <PageLayout width="medium">
       {/* 写真の枠。下の内容は重ねず、写真を下端まで表示する（docs/decisions.md #64） */}
-      <div className="relative -mx-6 -mt-6">
+      <div className="relative -mx-6 -mt-6 md:-mx-10 md:-mt-8">
         <PhotoCarousel photos={record.photos} onPhotoError={handlePhotoError} />
-        <div className="absolute top-6 left-6">
+        <div className="absolute top-6 left-6 md:left-10">
           <BackButton to="/records" />
         </div>
         <button
@@ -124,7 +124,7 @@ export default function RecordDetail() {
           aria-label="お気に入り"
           aria-pressed={record.favorite}
           onClick={() => toggleFavorite.mutate(!record.favorite)}
-          className="absolute top-6 right-6 inline-flex size-10 items-center justify-center rounded-full bg-surface text-primary shadow-card"
+          className="absolute top-6 right-6 inline-flex md:right-10 size-10 items-center justify-center rounded-full bg-surface text-primary shadow-card"
         >
           <HeartIcon filled={record.favorite} className="size-5" />
         </button>
@@ -210,7 +210,7 @@ function PhotoCarousel({ photos, onPhotoError }: { photos: SaunaRecord['photos']
   const scrollerRef = useRef<HTMLDivElement>(null)
   const [current, setCurrent] = useState(0)
 
-  if (photos.length === 0) return <PhotoPlaceholder className="h-72 w-full" />
+  if (photos.length === 0) return <PhotoPlaceholder className="h-72 w-full md:h-96 lg:h-[28rem]" />
 
   const show = (index: number) => {
     const el = scrollerRef.current
@@ -220,7 +220,7 @@ function PhotoCarousel({ photos, onPhotoError }: { photos: SaunaRecord['photos']
   }
 
   return (
-    <section aria-roledescription="カルーセル" aria-label="写真" className="relative h-72">
+    <section aria-roledescription="カルーセル" aria-label="写真" className="relative h-72 md:h-96 lg:h-[28rem]">
       <div
         ref={scrollerRef}
         onScroll={(e) => {

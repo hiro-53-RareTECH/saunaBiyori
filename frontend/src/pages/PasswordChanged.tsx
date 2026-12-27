@@ -6,7 +6,7 @@ export default function PasswordChanged() {
   const navigate = useNavigate()
 
   return (
-    <div className="relative mx-auto max-w-[390px] overflow-hidden">
+    <div className="relative mx-auto max-w-[390px] overflow-hidden md:max-w-[480px]">
       <PageLayout>
         <div className="relative flex flex-1 flex-col items-center justify-center text-center">
           <div className="flex size-16 items-center justify-center rounded-full bg-accent/20 text-accent">

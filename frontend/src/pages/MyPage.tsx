@@ -77,7 +77,7 @@ export default function MyPage() {
   })
 
   return (
-    <PageLayout header={<ScreenHeader backTo="/records" title="マイページ" />}>
+    <PageLayout header={<ScreenHeader backTo="/records" title="マイページ" />} width="medium">
       <h1 className="sr-only">マイページ</h1>
       <div className="flex flex-col gap-6">
         {profile.isError ? (
