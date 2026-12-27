@@ -30,6 +30,7 @@ import { PhotoImage } from '../components/PhotoImage'
 import { ScreenHeader } from '../components/ScreenHeader'
 import { TextField } from '../components/TextField'
 import { useRefetchOnPhotoError } from '../components/useRefetchOnPhotoError'
+import { validateNewPassword } from '../lib/password'
 
 /** 画面での入力チェック。API と同じく前後の空白を除いて 1〜50文字 */
 function validateUsername(username: string): string | undefined {
@@ -96,7 +97,7 @@ export default function MyPage() {
           </>
         )}
 
-        <PasswordSection />
+        <PasswordSection email={attributes.data?.email} username={profile.data?.username} />
 
         <div className="flex flex-col gap-2">
           {logout.isError && <FormAlert>ログアウトできませんでした。時間をおいてもう一度お試しください</FormAlert>}
@@ -458,15 +459,19 @@ function EmailVerification({ email, onVerified }: { email: string; onVerified: (
 type PasswordValues = { oldPassword: string; newPassword: string; newPasswordConfirm: string }
 const emptyPasswords: PasswordValues = { oldPassword: '', newPassword: '', newPasswordConfirm: '' }
 
-function validatePasswords(v: PasswordValues): Partial<Record<keyof PasswordValues, string>> {
+function validatePasswords(
+  v: PasswordValues,
+  context: { email?: string; username?: string },
+): Partial<Record<keyof PasswordValues, string>> {
   const errors: Partial<Record<keyof PasswordValues, string>> = {}
   if (!v.oldPassword) errors.oldPassword = '現在のパスワードを入力してください'
-  if (v.newPassword.length < 8) errors.newPassword = 'パスワードは8文字以上で入力してください'
+  const newPasswordError = validateNewPassword(v.newPassword, context)
+  if (newPasswordError) errors.newPassword = newPasswordError
   if (v.newPassword !== v.newPasswordConfirm) errors.newPasswordConfirm = 'パスワードが一致しません'
   return errors
 }
 
-function PasswordSection() {
+function PasswordSection({ email, username }: { email?: string; username?: string }) {
   const [values, setValues] = useState(emptyPasswords)
   const [errors, setErrors] = useState<ReturnType<typeof validatePasswords>>({})
 
@@ -477,7 +482,7 @@ function PasswordSection() {
 
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    const next = validatePasswords(values)
+    const next = validatePasswords(values, { email, username })
     setErrors(next)
     if (Object.keys(next).length > 0) return
     change.mutate(values)

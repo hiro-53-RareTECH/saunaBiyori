@@ -89,6 +89,16 @@ describe('NewPassword', () => {
     expect(confirmResetPassword).not.toHaveBeenCalled()
   })
 
+  it('推測されやすいパスワードなら confirmResetPassword を呼ばない', async () => {
+    renderRoute(path)
+    await submit({ password: '12345678' })
+
+    expect(screen.getByLabelText('新しいパスワード')).toHaveAccessibleDescription(
+      '同じ文字のくり返しや連続した文字の並びは使えません',
+    )
+    expect(confirmResetPassword).not.toHaveBeenCalled()
+  })
+
   it('コードを再送信すると resetPassword を呼び「再送信しました」に変わる', async () => {
     vi.mocked(resetPassword).mockResolvedValue({
       isPasswordReset: false,

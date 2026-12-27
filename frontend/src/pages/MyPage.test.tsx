@@ -400,6 +400,22 @@ describe('MyPage', () => {
     })
 
     it.each([
+      ['1990-05-20', '生年月日などの日付を含むパスワードは使えません'],
+      ['sauna.taro!x', 'メールアドレスやユーザー名を含むパスワードは使えません'],
+      ['サウナ太郎です。', 'メールアドレスやユーザー名を含むパスワードは使えません'],
+    ])('推測されやすい新しいパスワード（%s）なら Cognito を呼ばない', async (newPassword, message) => {
+      fakeServer(taro)
+      renderRoute('/mypage')
+      // ユーザー名・メールアドレスを読み込んでから入力する
+      await screen.findByText('sauna.taro@example.com', { selector: 'p' })
+
+      await fillPasswords('oldpass123', newPassword, newPassword)
+
+      expect(await screen.findByText(message)).toBeInTheDocument()
+      expect(updatePassword).not.toHaveBeenCalled()
+    })
+
+    it.each([
       ['NotAuthorizedException', '現在のパスワードが違います'],
       ['InvalidPasswordException', 'パスワードは8文字以上で入力してください'],
       ['LimitExceededException', '送信回数の上限に達しました'],

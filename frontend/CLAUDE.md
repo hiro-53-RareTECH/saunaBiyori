@@ -5,7 +5,7 @@
 - `src/components/` 複数の画面で使う部品。画面ではまずここの部品を使う（`Button`・`FormAlert`（エラー）・`ConfirmDialog`（確認）・`RecordNotFound`・`PhotoPlaceholder`・`PhotoImage`（署名付きURLの画像。期限切れの取り直しは `useRefetchOnPhotoError`）・`PhotoPicker`（写真欄。状態とアップロードは `usePhotoUploads`）など）
 - `src/api/` APIを呼ぶ関数。画面から `fetch` を直接呼ばず、`src/api/client.ts` の `apiFetch()` を通す（`fetchAuthSession()` のアクセストークンを `Authorization: Bearer` で付ける）
 - `src/auth/` Amplify（Cognito）関連。`RequireAuth`（認証が必要な画面のガード）、`GuestOnly`（ログイン前の画面。ログイン済みなら /records へ）、`ensureProfile()`、`requestPasswordReset()`（未登録のメールアドレスも成功扱い）、Cognito のエラーの日本語化（`errors.ts`）
-- `src/lib/` 画面に依存しない関数（`date.ts`: 日本時間の今日 `todayInTokyo()`、日付の表示）
+- `src/lib/` 画面に依存しない関数（`date.ts`: 日本時間の今日 `todayInTokyo()`、日付の表示。`password.ts`: 新しいパスワードの入力チェック `validateNewPassword()`。新しいパスワードの欄では必ずこれを使う）
 - `src/routes.tsx` ルーティング。URLは docs/screens.md のとおり
 
 ## 決まりごと
