@@ -101,11 +101,11 @@ describe('AuthStack', () => {
 });
 
 describe('resolveEnvName', () => {
-  test.each(['dev', 'prod'])('%s は受け付ける', (value) => {
+  test.each(['dev'])('%s は受け付ける', (value) => {
     expect(resolveEnvName(value)).toBe(value);
   });
 
-  test.each([undefined, '', 'staging', 'Dev'])('%p はエラー', (value) => {
+  test.each([undefined, '', 'prod', 'staging', 'Dev'])('%p はエラー', (value) => {
     expect(() => resolveEnvName(value)).toThrow('-c env=');
   });
 });

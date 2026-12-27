@@ -49,9 +49,9 @@
 - [x] メールアドレス変更（確認コード）、パスワード変更、ログアウト（frontend だけ。確認まで元のメールアドレスを表示、Cognito のエラーは日本語。decisions #63）
 
 ## 5. AWSへのデプロイ
-AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開する（decisions #66〜#71）。1ブランチ = 下の1項目。上から順に進める。
-リポジトリは Public なので、AWS のアカウント ID・Route 53 のホストゾーン ID・Cognito の ID はリポジトリに書かない（ローカルは `.env` と `cdk -c`、CI は GitHub の Variables。decisions #70）。
-5-3 の `cdk deploy` は、ドメインの登録とネームサーバーの切り替えが終わり、5-4 にすぐ進めるようになってから行う（decisions #71）。
+AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開する（www は使わない。decisions #66〜#73）。1ブランチ = 下の1項目。上から順に進める。
+リポジトリは Public なので、AWS のアカウント ID・Route 53 のホストゾーン ID・Cognito の ID はリポジトリに書かない。ローカルは `.env` と `cdk -c`、CI はアカウント ID を含む値（アカウント ID、OIDC のロールの ARN）を Secrets、Cognito の ID を Variables で渡す（decisions #70）。
+イメージは手元でビルドせず、GitHub Actions で作って ECR に push する（decisions #73）。
 
 - [ ] 5-1 `feature/prod-readiness`: アプリ側の本番準備（AWS には何も作らない）
   - frontend: nginx.conf（try_files、/healthz）と prod ステージの確認、キャッシュ設定（`index.html` は no-cache、`/assets/` は長期キャッシュ）
@@ -61,15 +61,18 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
   - prod イメージのビルドに Cognito の ID（`VITE_*`）を GitHub の Variables から渡せるようにする
   - infra の `cdk synth`（ダミーの context）を CI で確認、秘密情報のスキャンを追加（Public リポジトリのため）
 - [ ] 5-3 `feature/infra-network-data`: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）、DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
-  - ホストゾーン ID・ドメイン名などを `-c` で受け取る仕組み（`lib/config.ts`）。`cdk.context.json` はアカウント ID が入るのでコミットしない
-  - `cdk diff` まで。deploy はドメインとネームサーバーの準備ができてから人間が行う
-- [ ] 5-4 `feature/infra-app`: AppStack（ECR、ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）
-  - ホストゾーンはコンソールで作成済みのものを ID で参照する（CDK では作らない）。Cognito は既存の dev のユーザープール
-  - 最初のイメージは 5-5 のワークフローがまだないので、手動で ECR に push してから ECS サービスを作る
-- [ ] 5-5 `feature/deploy-workflow`: GitHub Actions（OIDC）のデプロイ用ワークフロー
-  - main へのマージでワークフローが始まり、GitHub の Environments（dev）の必須レビュー担当者が承認したら、イメージを作成して ECR に push（タグはコミットの SHA）→ ECS を更新
-  - 手動実行（タグを指定）で1つ前のイメージに戻せる（これも承認を挟む）。OIDC のロール（CDK）は Environment `dev` のジョブからだけ引き受けられるようにする（承認前に AWS に触れない）
-- [ ] 5-6 `feature/ops`: ECS Exec で接続できるか確認、予算アラート（AWS Budgets）、使わない期間の停止と公開終了時の削除の手順
+  - ホストゾーン ID などを `-c` で受け取る仕組み（`lib/config.ts`）。`fromLookup` は使わない（decisions #70）
+  - ブランチでは `cdk diff` まで。**`cdk deploy`（人間が行う）の前提条件**（decisions #71）:
+    - AWS Budgets の予算アラートを設定済み（開発者がコンソールで設定）
+    - ドメインの登録とネームサーバーの Route 53 への切り替えが終わり、すぐ 5-4・5-5 に進められる
+- [ ] 5-4 `feature/ecr-image-push`: EcrStack（ECR のリポジトリ frontend・backend、RETAIN にしない）、GitHub の OIDC プロバイダーと push 用ロール（main ブランチからだけ、ECR への push だけ）、main へのマージでイメージ（prod ステージ）を作成して ECR に push するワークフロー（タグはコミットの SHA）
+  - EcrStack の deploy 後、main にマージして最初のイメージを GitHub Actions で push する（手元ではビルドしない）
+  - GitHub に Secrets（アカウント ID、ロールの ARN）と Variables（Cognito の ID）を登録する
+- [ ] 5-5 `feature/infra-app`: AppStack（ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）。ECR にイメージがある状態で、最初から希望タスク数 2 で作る
+  - ホストゾーンはコンソールで作成済みのものを `HostedZone.fromHostedZoneAttributes`（ID とドメイン名）で参照する（CDK では作らない）
+  - 検討事項: Cognito の ID の受け渡し。スタック間参照は使わず、AuthStack が SSM パラメータストアに ID を書き、AppStack がそれを読む案（`-c` で渡す案と比べて決める）
+  - 検討事項: AppStack で最初に使うイメージのタグの渡し方と、5-6 のワークフローでタスク定義を更新したあとに `cdk deploy` で古いタグに戻らないようにする方法
+- [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（タグを指定して ECS を更新。GitHub の Environments（`dev`）の必須レビュー担当者の承認を挟む。1つ前のタグで戻せる）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`：ECS Exec での接続、使わない期間の停止、公開終了時の削除）
 
 ## 6. 運用
 - [ ] S3 にあって DB にない孤立ファイルの掃除（定期処理）（記録の削除などで S3 の削除に失敗したもの。ERROR ログ「S3 のオブジェクトを削除できませんでした」で見つかる。decisions #60）。アップロードしたがプロフィールに設定しなかった画像（`users/{id}/profile/` のうち users.profile_image_key にないもの。decisions #62）も対象
