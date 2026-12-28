@@ -1,4 +1,5 @@
 # PR ごとの CI（docs/git-strategy.md、docs/roadmap.md 0章）
+# main のルールセットの必須チェックは、最後の ci-ok だけ（docs/decisions.md #74）
 # ローカル（compose）と同じイメージの中で実行する。イメージのタグは Dockerfile・compose.yaml とそろえる（CLAUDE.md のバージョン表）
 name: CI
 
@@ -104,6 +105,20 @@ jobs:
       - run: npm ci --no-fund --no-audit
       - run: npm run build
       - run: npm test
+      # テンプレートを作れることの確認。AWS には接続しない（認証情報は不要）
+      # ホストゾーン ID などの -c が増えたら、ここにはダミーの値を書く（docs/decisions.md #70）
+      - run: npx cdk synth -c env=dev --quiet --no-notices
+
+  secrets:
+    name: 秘密情報のスキャン
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # あとのコミットで消した秘密情報も見つけるため、履歴をすべて取得する
+          fetch-depth: 0
+      # Public リポジトリのログは誰でも見られるので、見つけた値は --redact で伏せる
+      - run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1 git --no-banner --redact --verbose /repo
 
   docker:
     name: Docker イメージのビルド（${{ matrix.app }}）
@@ -111,7 +126,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [frontend, backend]
+        include:
+          # Cognito の ID は GitHub の Variables から渡す（docs/decisions.md #70）。未登録なら空のままビルドする
+          - app: frontend
+            build-args: |
+              VITE_USER_POOL_ID=${{ vars.VITE_USER_POOL_ID }}
+              VITE_USER_POOL_CLIENT_ID=${{ vars.VITE_USER_POOL_CLIENT_ID }}
+          - app: backend
+            build-args: ''
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -121,5 +143,26 @@ jobs:
           context: ${{ matrix.app }}
           target: prod
           push: false
+          build-args: ${{ matrix.build-args }}
           cache-from: type=gha,scope=${{ matrix.app }}
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+
+  # ほかのジョブがすべて成功したときだけ成功する。ジョブを追加したら needs にも必ず追加する
+  ci-ok:
+    name: ci-ok
+    needs: [frontend, backend, infra, secrets, docker]
+    # always() がないと、ほかのジョブが失敗したときにスキップされる。スキップは必須チェックで合格とみなされ、マージできてしまう
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: すべてのジョブの結果を確認
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "結果: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "::error::成功していないジョブがあります"
+              exit 1
+            fi
+          done

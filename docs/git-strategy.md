@@ -32,7 +32,7 @@
 
 ### Pull Request
 - タイトルはブランチの内容を日本語で。本文は `.github/pull_request_template.md` に沿って書く
-- CI（GitHub Actions、`.github/workflows/ci.yml`）で、frontend の lint・型チェック・テスト、backend のテスト、infra の型チェック・テスト、Docker イメージ（prod ステージ）のビルドが通ること。CI はローカルと同じイメージ（Node・Temurin・PostgreSQL）の中で実行する
+- CI（GitHub Actions、`.github/workflows/ci.yml`）で、frontend の lint・型チェック・テスト、backend のテスト、infra の型チェック・テスト・`cdk synth`、秘密情報のスキャン（gitleaks）、Docker イメージ（prod ステージ）のビルドが通ること。すべて成功すると、最後の `ci-ok` が成功する。CI は AWS に接続しない。CI はローカルと同じイメージ（Node・Temurin・PostgreSQL）の中で実行する
 - レビューでは、README の手順（`docker compose up --build`）でローカル起動して動作を確認する
 - マージは **Squash and merge**（main の履歴を1機能1コミットにする）。マージ後はブランチを削除する
 
@@ -40,7 +40,7 @@
 - main への直接 push を禁止し、Pull Request を必須にする
 - CI が通っていないとマージできないようにする
 - force push と削除を禁止する
-- GitHub のルールセット「mainの保護」で設定済み。必須チェックは CI のジョブ名と一致させている。ci.yml のジョブ名を変えるときはルールセットも直す（decisions #49）
+- GitHub のルールセット「mainの保護」で設定済み。必須チェックは `ci-ok` だけにする。ci.yml にジョブを追加するときは `ci-ok` の `needs` にも追加する（追加しないと、そのジョブが失敗してもマージできる。decisions #74）
 - main が保護されているので、docs だけの変更（roadmap のチェックなど）もブランチと PR で行う
 
 ### デプロイ
