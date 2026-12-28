@@ -62,15 +62,75 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
   - infra の `cdk synth`（ダミーの context）を CI で確認、秘密情報のスキャンを追加（Public リポジトリのため）
   - 全ジョブが成功したら成功する `ci-ok` を追加し、main の必須チェックをこれだけにする（decisions #74）
 - [ ] 5-3 `feature/infra-network-data`: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）、DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
-  - ホストゾーン ID などを `-c` で受け取る仕組み（`lib/config.ts`）。`fromLookup` は使わない（decisions #70）
+  - [x] コードとテスト、`cdk synth`、空のテンプレートとの `cdk diff`（細かい設定は decisions #75・#76）
+  - [ ] `cdk deploy` とデプロイ後の確認（下の手順。終わったら 5-3 にチェックを付ける）
   - ブランチでは `cdk diff` まで。**`cdk deploy`（人間が行う）の前提条件**（decisions #71）:
     - AWS Budgets の予算アラートを設定済み（開発者がコンソールで設定）
     - ドメインの登録とネームサーバーの Route 53 への切り替えが終わり、すぐ 5-4・5-5 に進められる
+  - **deploy の手順**（人間が行う。AWS にログインした状態で、リージョンは ap-northeast-1。deploy が終わった時点から課金される）
+    1. PostgreSQL 18 のマイナーバージョンを確認する。`EngineVersion` は `18` とだけ指定しているので、ここで出る既定のバージョンで作られる
+       ```bash
+       export AWS_REGION=ap-northeast-1
+       PG=$(aws rds describe-db-engine-versions --engine postgres --engine-version 18 --default-only \
+         --query 'DBEngineVersions[0].EngineVersion' --output text); echo "$PG"
+       ```
+    2. そのバージョンを db.t4g.micro・gp3・マルチAZ で作れることを確認する。`MultiAZ` が `True` で、`AZ` に 1a と 1c の両方があればよい。空や `False` なら deploy せず、インスタンスクラスを決め直す
+       ```bash
+       aws rds describe-orderable-db-instance-options --engine postgres --engine-version "$PG" \
+         --db-instance-class db.t4g.micro --query "OrderableDBInstanceOptions[?StorageType=='gp3'].{MultiAZ:MultiAZCapable,AZ:join(',',AvailabilityZones[].Name)}" --output table
+       ```
+    3. 実環境との差分を確認する。Network と Data は追加だけ、Auth は差分なしになる。Auth に差分が出たら止めて確認する
+       ```bash
+       cd infra && npm ci && npm run build && npm test
+       npx cdk diff -c env=dev
+       ```
+    4. deploy する（Network → Data の順に作られる。RDS のマルチAZ の作成には時間がかかる）
+       ```bash
+       npx cdk deploy -c env=dev SaunaBiyori-dev-Network SaunaBiyori-dev-Data
+       ```
+  - **デプロイ後に確認すること**
+    1. NAT Gateway が1台だけで `available`
+       ```bash
+       aws ec2 describe-nat-gateways --filter Name=state,Values=pending,available \
+         --query 'NatGateways[].[Tags[?Key==`Name`]|[0].Value,State]' --output table
+       ```
+    2. RDS が `available`、マルチAZ、パブリックアクセスなし、削除保護あり
+       ```bash
+       DB=$(aws cloudformation describe-stacks --stack-name SaunaBiyori-dev-Data \
+         --query "Stacks[0].Outputs[?OutputKey=='DatabaseInstanceIdentifier'].OutputValue" --output text)
+       aws rds describe-db-instances --db-instance-identifier "$DB" --output table \
+         --query 'DBInstances[0].{Status:DBInstanceStatus,Version:EngineVersion,MultiAZ:MultiAZ,Primary:AvailabilityZone,Standby:SecondaryAvailabilityZone,Public:PubliclyAccessible,Protected:DeletionProtection}'
+       ```
+    3. RDS のシークレットの自動ローテーションが有効（パスワードは表示しない）
+       ```bash
+       aws secretsmanager describe-secret --secret-id "$(aws rds describe-db-instances --db-instance-identifier "$DB" \
+         --query 'DBInstances[0].MasterUserSecret.SecretArn' --output text)" \
+         --query '{Rotation:RotationEnabled,Days:RotationRules.AutomaticallyAfterDays,Next:NextRotationDate}'
+       ```
+    4. RDS のロググループの保存期間が 30 日
+       ```bash
+       aws logs describe-log-groups --log-group-name-prefix "/aws/rds/instance/$DB/" \
+         --query 'logGroups[].[logGroupName,retentionInDays]' --output table
+       ```
+    5. 写真バケットが、パブリックアクセスを4項目ともブロックし、CORS の許可オリジンが https://sauna-biyori.com だけ
+       ```bash
+       BUCKET=$(aws cloudformation describe-stacks --stack-name SaunaBiyori-dev-Data \
+         --query "Stacks[0].Outputs[?OutputKey=='PhotoBucketName'].OutputValue" --output text)
+       aws s3api get-public-access-block --bucket "$BUCKET"
+       aws s3api get-bucket-cors --bucket "$BUCKET"
+       ```
+    6. もう一度 `npx cdk diff -c env=dev` を実行し、差分がない
+    - RDS への接続の確認は、Spring を動かす 5-5 で行う（DB サブネットには外から入れない）
+  - **やめるときの注意**（詳しい手順は 5-6 の `docs/operations.md`）
+    - RDS の停止は最長7日で、過ぎると自動で起動して課金が再開する。NAT Gateway は停止できない（止めるには削除する）
+    - RDS と写真バケットは RETAIN なので、`cdk destroy` では消えず課金が続く。RDS が残っていると SG・サブネット・VPC も削除できないので、先に RDS の削除保護を外して手動で削除してから、Data → Network の順に destroy する。DB サブネットグループ・写真バケット・`/aws/rds/instance/` のロググループも手動で削除する
 - [ ] 5-4 `feature/ecr-image-push`: EcrStack（ECR のリポジトリ frontend・backend、RETAIN にしない）、GitHub の OIDC プロバイダーと push 用ロール（main ブランチからだけ、ECR への push だけ）、main へのマージでイメージ（prod ステージ）を作成して ECR に push するワークフロー（タグはコミットの SHA）
   - EcrStack の deploy 後、main にマージして最初のイメージを GitHub Actions で push する（手元ではビルドしない）
   - GitHub に Secrets（アカウント ID、ロールの ARN）と Variables（Cognito の ID）を登録する
 - [ ] 5-5 `feature/infra-app`: AppStack（ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）。ECR にイメージがある状態で、最初から希望タスク数 2 で作る
   - ホストゾーンはコンソールで作成済みのものを `HostedZone.fromHostedZoneAttributes`（ID とドメイン名）で参照する（CDK では作らない）
+  - **前提条件**: 5-1 の DB パスワードのローテーション対応が終わっていること（RDS が管理するシークレットは既定で7日ごとに変わり、対応がないと Spring が DB に接続できなくなる）
+  - ホストゾーン ID を `-c` で受け取る仕組み（`lib/config.ts`）。`fromLookup` は使わない（decisions #70）。CI の `cdk synth` にはダミーの値を渡す
   - 検討事項: Cognito の ID の受け渡し。スタック間参照は使わず、AuthStack が SSM パラメータストアに ID を書き、AppStack がそれを読む案（`-c` で渡す案と比べて決める）
   - 検討事項: AppStack で最初に使うイメージのタグの渡し方と、5-6 のワークフローでタスク定義を更新したあとに `cdk deploy` で古いタグに戻らないようにする方法
 - [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（タグを指定して ECS を更新。GitHub の Environments（`dev`）の必須レビュー担当者の承認を挟む。1つ前のタグで戻せる）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`：ECS Exec での接続、使わない期間の停止、公開終了時の削除）

@@ -87,7 +87,8 @@ VPC: 10.0.0.0/16
 
 ## データベース
 - RDS for PostgreSQL、プライベートサブネット（DB）、マルチAZ（1a プライマリ、1c スタンバイ、同期レプリケーション）
-- 認証情報は Secrets Manager で管理し、自動ローテーションする
+- インスタンスクラスは db.t4g.micro、ストレージは gp3 20GB（decisions #75）
+- 認証情報は RDS が管理する Secrets Manager のシークレットを使い、自動ローテーションする（既定は7日ごと）。Spring は管理ユーザー（sauna）で接続する（decisions #76）
 - Spring は起動時に Secrets を受け取るので、ローテーション後に接続できなくなる問題に対応する（backend/CLAUDE.md 参照）
 
 ## セキュリティグループ
@@ -99,8 +100,8 @@ VPC: 10.0.0.0/16
 | RDS | PostgreSQL:5432 ← Spring の SG | すべて |
 
 ## 運用・監視
-- CloudWatch Logs：ECS（nginx・Spring）、RDS のログ・メトリクス
-- VPC Flow Logs → CloudWatch Logs
+- CloudWatch Logs：ECS（nginx・Spring）、RDS のログ・メトリクス（RDS のログの保存期間は1か月）
+- VPC Flow Logs → CloudWatch Logs（保存期間は1か月）
 - ECS Exec（SSM）で、ログ・設定・環境変数・プロセスを直接確認
 
 ## IaC・デプロイ
