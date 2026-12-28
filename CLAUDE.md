@@ -27,6 +27,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 | S3 互換（ローカル）/ AWS CLI | SeaweedFS 4.57 / 2.43.7 | `compose.yaml` |
 | AWS SDK for Java（S3） | 2.46.7（BOM） | `backend/build.gradle.kts` |
 | AWS CDK（aws-cdk-lib / CLI） | 2.279.0 / 2.1150.0（TypeScript 6.0 系、ホストの Node 22 以上） | `infra/package.json` |
+| gitleaks（秘密情報のスキャン） | 8.30.1 | `.github/workflows/ci.yml` |
 
 ## よく使うコマンド
 すべて Docker コンテナ内で実行する（ホストの Java・Node・npm は使わない。infra だけ例外）。ほかは docs/dev-environment.md。
