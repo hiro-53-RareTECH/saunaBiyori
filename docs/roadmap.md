@@ -52,6 +52,7 @@
 AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開する（www は使わない。decisions #66〜#73）。1ブランチ = 下の1項目。上から順に進める。
 リポジトリは Public なので、AWS のアカウント ID・Route 53 のホストゾーン ID・Cognito の ID はリポジトリに書かない。ローカルは `.env` と `cdk -c`、CI はアカウント ID を含む値（アカウント ID、OIDC のロールの ARN）を Secrets、Cognito の ID を Variables で渡す（decisions #70）。
 イメージは手元でビルドせず、GitHub Actions で作って ECR に push する（decisions #73）。
+5-5 からは、どの `cdk` コマンドにも `-c imageTag` と `-c hostedZoneId` が必要（5-3・5-4 の手順のコマンドは、当時のもの）。
 
 - [x] 5-1 `feature/prod-readiness`: アプリ側の本番準備（AWS には何も作らない）
   - frontend: nginx.conf（try_files、/healthz）と prod ステージの確認、キャッシュ設定（`index.html` は no-cache、`/assets/` は長期キャッシュ）
@@ -62,9 +63,9 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
   - prod イメージのビルドに Cognito の ID（`VITE_*`）を GitHub の Variables から渡せるようにする
   - infra の `cdk synth`（ダミーの context）を CI で確認、秘密情報のスキャンを追加（Public リポジトリのため）
   - 全ジョブが成功したら成功する `ci-ok` を追加し、main の必須チェックをこれだけにする（decisions #74）
-- [ ] 5-3 `feature/infra-network-data`: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）、DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
+- [x] 5-3 `feature/infra-network-data`: NetworkStack（VPC、NAT 1台、S3エンドポイント、Flow Logs）、DataStack（RDS マルチAZ、Secrets Manager ローテーション、写真バケット）
   - [x] コードとテスト、`cdk synth`、空のテンプレートとの `cdk diff`（細かい設定は decisions #75・#76）
-  - [ ] `cdk deploy` とデプロイ後の確認（下の手順。終わったら 5-3 にチェックを付ける）
+  - [x] `cdk deploy` とデプロイ後の確認（下の手順。終わったら 5-3 にチェックを付ける）
   - ブランチでは `cdk diff` まで。**`cdk deploy`（人間が行う）の前提条件**（decisions #71）:
     - AWS Budgets の予算アラートを設定済み（開発者がコンソールで設定）
     - ドメインの登録とネームサーバーの Route 53 への切り替えが終わり、すぐ 5-4・5-5 に進められる
@@ -125,9 +126,9 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
   - **やめるときの注意**（詳しい手順は 5-6 の `docs/operations.md`）
     - RDS の停止は最長7日で、過ぎると自動で起動して課金が再開する。NAT Gateway は停止できない（止めるには削除する）
     - RDS と写真バケットは RETAIN なので、`cdk destroy` では消えず課金が続く。RDS が残っていると SG・サブネット・VPC も削除できないので、先に RDS の削除保護を外して手動で削除してから、Data → Network の順に destroy する。DB サブネットグループ・写真バケット・`/aws/rds/instance/` のロググループも手動で削除する
-- [ ] 5-4 `feature/ecr-image-push`: EcrStack（ECR のリポジトリ frontend・backend、RETAIN にしない）、GitHub の OIDC プロバイダーと push 用ロール（main ブランチからだけ、ECR への push だけ）、main へのマージでイメージ（prod ステージ）を作成して ECR に push するワークフロー（タグはコミットの SHA）
+- [x] 5-4 `feature/ecr-image-push`: EcrStack（ECR のリポジトリ frontend・backend、RETAIN にしない）、GitHub の OIDC プロバイダーと push 用ロール（main ブランチからだけ、ECR への push だけ）、main へのマージでイメージ（prod ステージ）を作成して ECR に push するワークフロー（タグはコミットの SHA）
   - [x] コードとテスト、`cdk synth`、空のテンプレートとの `cdk diff`（細かい設定は decisions #77）
-  - [ ] deploy・GitHub の設定・最初のイメージの push（下の手順。終わったら 5-4 にチェックを付ける）
+  - [x] deploy・GitHub の設定・最初のイメージの push（下の手順。終わったら 5-4 にチェックを付ける）
   - **5-3 の deploy やドメインの登録を待たずに deploy してよい**（ほかのスタックに依存しない。費用は ECR に保存したイメージの分だけ）
   - **手順**（人間が行う。AWS にログインした状態で、リージョンは ap-northeast-1。1〜4 は PR のブランチを取得して行い、**4 が終わってからマージする**）
     1. GitHub の OIDC プロバイダーがアカウントにまだないことを確認する。何も表示されなければよい。表示されたら deploy せず、既存のものを使う形にコードを直す（1つのアカウントに同じ URL のものは1つしか作れない）
@@ -164,13 +165,110 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
        ```
   - うまくいかないとき: 設定を直したら、Actions の画面で失敗したジョブを再実行する（push 済みのほうは飛ばされる）。「Not authorized to perform sts:AssumeRoleWithWebIdentity」は、`sub` の形式（2）かロールの ARN（4）が違う
 - [ ] 5-5 `feature/infra-app`: AppStack（ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）。ECR にイメージがある状態で、最初から希望タスク数 2 で作る
-  - ホストゾーンはコンソールで作成済みのものを `HostedZone.fromHostedZoneAttributes`（ID とドメイン名）で参照する（CDK では作らない）
-  - **前提条件**: 5-1 の DB パスワードのローテーション対応が終わっていること（RDS が管理するシークレットは既定で7日ごとに変わり、対応がないと Spring が DB に接続できなくなる）
-  - Spring のタスクには `SPRING_PROFILES_ACTIVE=aws`・`DB_HOST`・`DB_SECRET_ARN` を渡し、タスクロールに RDS のシークレットの読み取り権限を付ける。使うイメージは 5-1 のマージ以降の SHA にする。ローテーション中の起動では DB への接続を最大2分待つので、ヘルスチェックの猶予期間はそれより長くする（decisions #78）
-  - ホストゾーン ID を `-c` で受け取る仕組み（`lib/config.ts`）。`fromLookup` は使わない（decisions #70）。CI の `cdk synth` にはダミーの値を渡す
-  - 検討事項: Cognito の ID の受け渡し。スタック間参照は使わず、AuthStack が SSM パラメータストアに ID を書き、AppStack がそれを読む案（`-c` で渡す案と比べて決める）
-  - 検討事項: AppStack で最初に使うイメージのタグの渡し方と、5-6 のワークフローでタスク定義を更新したあとに `cdk deploy` で古いタグに戻らないようにする方法
-- [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（タグを指定して ECS を更新。GitHub の Environments（`dev`）の必須レビュー担当者の承認を挟む。1つ前のタグで戻せる）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`：ECS Exec での接続、使わない期間の停止、公開終了時の削除）
+  - [x] コードとテスト、`cdk synth`、空のテンプレートとの `cdk diff`（細かい設定は decisions #79）
+  - [ ] `cdk deploy` とデプロイ後の確認（下の手順。終わったら 5-5 にチェックを付ける）
+  - **deploy の手順**（人間が行う。deploy が終わった時点から課金される）
+    1. PR をマージし、GitHub の Actions で「Push images」の2つのジョブが成功するのを待つ。値を変数に入れる（ホストゾーン ID は、表示された `/hostedzone/` より後ろ）
+       ```bash
+       git switch main && git pull
+       export AWS_REGION=ap-northeast-1
+       TAG=$(git rev-parse HEAD); echo "$TAG"
+       ```
+       ```bash
+       aws route53 list-hosted-zones-by-name --dns-name sauna-biyori.com --max-items 1 --query 'HostedZones[0].[Name,Id]' --output text --profile sauna-dev
+       ```
+       ```bash
+       ZONE=<ホストゾーン ID>
+       ```
+    2. そのタグのイメージが、ECR の両方のリポジトリにあることを確認する（SHA が2回表示されればよい）
+       ```bash
+       for app in frontend backend; do
+         aws ecr describe-images --repository-name "sauna-biyori-dev-$app" --image-ids imageTag="$TAG" --query 'imageDetails[0].imageTags[0]' --output text --profile sauna-dev
+       done
+       ```
+    3. ネームサーバーの切り替えが反映されていることを確認する。Route 53 の `awsdns` の名前が4つ出ればよい。出ないうちに deploy すると、証明書の検証が終わらずに止まる
+       ```bash
+       dig +short NS sauna-biyori.com
+       ```
+    4. GitHub の Variables に登録した Cognito の ID（frontend のイメージに入っている値）が、AuthStack の出力と同じことを確認する。違うと、ログインできても全 API が 401 になる
+       ```bash
+       aws cloudformation describe-stacks --stack-name SaunaBiyori-dev-Auth --query 'Stacks[0].Outputs[?starts_with(OutputKey,`UserPool`)].[OutputKey,OutputValue]' --output table --profile sauna-dev
+       ```
+    5. 差分を確認する
+       ```bash
+       cd infra && npm ci && npm run build && npm test
+       npx cdk diff -c env=dev -c imageTag="$TAG" -c hostedZoneId="$ZONE" --profile sauna-dev
+       ```
+       出てよい差分は次のものだけ。
+
+       | スタック | 出てよい差分 |
+       |---|---|
+       | Network・Data・Ecr | `[+] Output Publish/Output...` が4つずつ |
+       | Auth | `[+] AWS::SSM::Parameter` が2つ |
+       | App | すべて `[+]`（新しいスタック） |
+
+       **次のどれかが1つでも出たら、deploy しないで止める**
+       - `[-]`（削除）。リソースでも Output でも
+       - `[~]`（変更）。とくに `replace`・`may be replaced`・`requires replacement`（置き換え）、`destroy`・`orphan`
+       - Network・Data・Ecr に、Output 以外の `[+]`
+       - Auth に、`AWS::SSM::Parameter` 2つ以外の `[+]`
+       - IAM やセキュリティグループの変更の表（`IAM Statement Changes`・`Security Group Changes`）が、App 以外に出る
+
+       これは初めての deploy の基準。2回目からは、`imageTag` を変えると App の `AWS::ECS::TaskDefinition` に置き換え（`replace`）、`AWS::ECS::Service` に `[~]`、`Output ImageTag` に `[~]` が出るのが正常で、ほかの4つのスタックには差分が出ない
+    6. deploy する。Auth・Network・Data・Ecr に 5 の差分が先に入り、最後に App が作られる。証明書の検証と ECS の起動に時間がかかる
+       ```bash
+       npx cdk deploy -c env=dev -c imageTag="$TAG" -c hostedZoneId="$ZONE" --profile sauna-dev SaunaBiyori-dev-App
+       ```
+  - **うまくいかないとき**
+    - 証明書（`AWS::CertificateManager::Certificate`）で止まる: 3 のネームサーバーを確認する
+    - ECS サービスで失敗してロールバックした: 初めての deploy では、ロググループもロールバックで消える。やり直すときは、作成中に CloudWatch Logs（ロググループ名に `SpringLogGroup`）を見る。スタックが `ROLLBACK_COMPLETE` のままなら、AppStack だけを削除してから deploy し直す（AppStack にデータはない）
+  - **デプロイ後に確認すること**
+    1. 2つのサービスが、2タスクとも動いている（`Desired` と `Running` が 2）
+       ```bash
+       CLUSTER=$(aws cloudformation describe-stacks --stack-name SaunaBiyori-dev-App --query "Stacks[0].Outputs[?OutputKey=='ClusterName'].OutputValue" --output text --profile sauna-dev)
+       aws ecs describe-services --cluster "$CLUSTER" --services $(aws ecs list-services --cluster "$CLUSTER" --query 'serviceArns' --output text --profile sauna-dev) --query 'services[].{Name:serviceName,Desired:desiredCount,Running:runningCount,Rollout:deployments[0].rolloutState}' --output table --profile sauna-dev
+       ```
+    2. 画面が 200、HTTP は HTTPS へ 301、トークンなしの `/api` と、でたらめなトークンの `/api` が 401
+       ```bash
+       curl -s -o /dev/null -w '%{http_code}\n' https://sauna-biyori.com/
+       curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://sauna-biyori.com/
+       curl -s -o /dev/null -w '%{http_code}\n' https://sauna-biyori.com/api/profile
+       curl -s -o /dev/null -w '%{http_code}\n' -H 'Authorization: Bearer x.y.z' https://sauna-biyori.com/api/profile
+       ```
+    3. スマホで https://sauna-biyori.com を開き、新規登録 → 確認コード → ログイン → 写真つきの記録の作成 → 一覧と閲覧で写真が見えることまで確認する。感想には 500文字近い日本語を入れ、保存できる（WAF に止められない）ことも見る
+    4. アップロードしていない写真の完了 API が **400** を返す（500 なら `s3:ListBucket` が効いていない）。PC のブラウザでログインし、開発者ツールの Network で `/api/profile` のリクエストの `Authorization` から `Bearer ` より後ろをコピーして使う（30分で期限切れ。人に渡さない）
+       ```bash
+       TOKEN='<コピーしたトークン>'
+       ```
+       ```bash
+       ID=$(curl -s -X POST https://sauna-biyori.com/api/photos/upload-url -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d '{"contentType":"image/jpeg","size":1000}' | sed -E 's/.*"photoId":([0-9]+).*/\1/')
+       curl -s -w '\n%{http_code}\n' -X POST "https://sauna-biyori.com/api/photos/$ID/complete" -H "Authorization: Bearer $TOKEN"
+       unset TOKEN
+       ```
+    5. DB のパスワードをローテーションしても、アプリが使える（5-1 の対応を実際の AWS で確かめる）。実行後、40分ほどおいて（接続は最長30分で作り直される）、一覧が開けることと、1 の `Running` が 2 のままなことを確認する
+       ```bash
+       DB=$(aws cloudformation describe-stacks --stack-name SaunaBiyori-dev-Data --query "Stacks[0].Outputs[?OutputKey=='DatabaseInstanceIdentifier'].OutputValue" --output text --profile sauna-dev)
+       aws rds modify-db-instance --db-instance-identifier "$DB" --rotate-master-user-password --apply-immediately --query 'DBInstance.MasterUserSecret.SecretStatus' --output text --profile sauna-dev
+       ```
+    6. もう一度、deploy の手順 5 の `cdk diff` を実行し、差分がない
+    7. 全体の月額の費用の目安を見て、AWS Budgets の予算額が足りるか確認する（東京リージョン、730時間、税別。単価は AWS の公式の価格表、2026-12 時点）
+
+       | スタック | 項目 | 計算 | 月額 |
+       |---|---|---|---|
+       | 5-3 | NAT Gateway 1台 | $0.062/時 | 約 $45 |
+       | 5-3 | NAT Gateway のパブリック IPv4 | $0.005/時 | 約 $4 |
+       | 5-3 | RDS db.t4g.micro（マルチAZ） | $0.05/時 | 約 $37 |
+       | 5-3 | RDS のストレージ（gp3 20GB、マルチAZ） | $0.276/GB | 約 $6 |
+       | 5-5 | Fargate 4タスク（nginx 2・Spring 2） | $0.05056/vCPU 時、$0.00553/GB 時 | 約 $67 |
+       | 5-5 | ALB | $0.0243/時 | 約 $18 |
+       | 5-5 | ALB のパブリック IPv4 2つ | $0.005/時 × 2 | 約 $7 |
+       | 5-5 | WAF（Web ACL と4ルール） | $5 ＋ $1 × 4 | $9 |
+       | | **合計** | | **約 $193** |
+
+       - 5-3 だけで約 $91、5-5 で約 $102 増える。1日あたり約 $6
+       - ほかに、使った分だけかかるもの: ALB の LCU（$0.008/時・LCU）、NAT のデータ処理（$0.062/GB）、インターネットへの転送、CloudWatch Logs、S3、ECR、WAF のリクエスト。Secrets Manager とホストゾーンは合わせて $1 ほど
+- [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（タグを指定して AppStack だけを `cdk deploy -c imageTag=<タグ> --exclusively` する。decisions #79。GitHub の Environments（`dev`）の必須レビュー担当者の承認を挟む。1つ前のタグで戻せる）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`：ECS Exec での接続、使わない期間の停止、公開終了時の削除）
+  - 検討事項: デプロイ用ロールの権限。`cdk deploy` には、ECS の更新だけより広い権限（CDK の bootstrap のロールの引き受け）が必要になる。どこまで絞れるかを決める。ホストゾーン ID は GitHub の Secrets で渡す
   - 検討事項: ECR は新しい順に 10 個しか残さず、docs だけのマージでもイメージが増える。デプロイしないままマージを重ねると、動いているイメージが ECR から消え、ECS がタスクを起動し直せなくなる（1つ前のタグにも戻せない）。残す数を増やす、docs だけのマージではイメージを作らない、などから決める
 
 ## 6. 運用

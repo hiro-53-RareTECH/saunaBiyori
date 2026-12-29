@@ -34,4 +34,5 @@ USER app
 WORKDIR /app
 COPY --from=build /app.jar ./app.jar
 EXPOSE 8080
-ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar"]
+# ヒープはメモリの 60%。ヒープ以外にも 250MB ほど使うので、ECS の 1GB に収まるようにする（docs/decisions.md #79）
+ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-jar", "app.jar"]

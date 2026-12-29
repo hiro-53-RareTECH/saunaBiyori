@@ -106,8 +106,12 @@ jobs:
       - run: npm run build
       - run: npm test
       # テンプレートを作れることの確認。AWS には接続しない（認証情報は不要）
-      # ホストゾーン ID などの -c が増えたら、ここにはダミーの値を書く（docs/decisions.md #70）
-      - run: npx cdk synth -c env=dev --quiet --no-notices
+      # imageTag と hostedZoneId はダミーの値（docs/decisions.md #70）
+      - run: >-
+          npx cdk synth -c env=dev
+          -c imageTag=0000000000000000000000000000000000000000
+          -c hostedZoneId=Z00000000000000000000
+          --quiet --no-notices
 
   secrets:
     name: 秘密情報のスキャン

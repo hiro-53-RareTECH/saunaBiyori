@@ -1,7 +1,8 @@
 import { CfnOutput, Duration, RemovalPolicy, Stack, StackProps } from 'aws-cdk-lib';
 import * as cognito from 'aws-cdk-lib/aws-cognito';
+import * as ssm from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
-import { EnvName } from './config';
+import { cognitoParameterNames, EnvName } from './config';
 
 export interface AuthStackProps extends StackProps {
   envName: EnvName;
@@ -57,6 +58,17 @@ export class AuthStack extends Stack {
       accessTokenValidity: Duration.minutes(30),
       idTokenValidity: Duration.minutes(30),
       refreshTokenValidity: Duration.days(30),
+    });
+
+    // AppStack が deploy のときに読む。ID は秘密の値ではないので String でよい（docs/decisions.md #79）
+    const parameterNames = cognitoParameterNames(props.envName);
+    new ssm.StringParameter(this, 'UserPoolIdParameter', {
+      parameterName: parameterNames.userPoolId,
+      stringValue: this.userPool.userPoolId,
+    });
+    new ssm.StringParameter(this, 'UserPoolClientIdParameter', {
+      parameterName: parameterNames.userPoolClientId,
+      stringValue: this.userPoolClient.userPoolClientId,
     });
 
     // CloudFormation は日本語を「?」に化けさせて保存し、cdk diff に毎回差分が出るため description は英語で書く

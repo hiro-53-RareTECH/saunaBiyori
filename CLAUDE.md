@@ -37,7 +37,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 - パッケージ追加: `docker compose exec frontend npm install <名前>` / package.json が変わったら（pull 後など）: `docker compose exec frontend npm ci`
 - 最初からやり直す（DB・S3 のデータも消える）: `docker compose down -v && docker compose up -d --build`
 - 本番と同じイメージで確認: `docker compose --profile prod-like up -d --build`（http://localhost:8081）
-- インフラ確認: `cd infra && npm run build && npm test` / 差分確認: `cd infra && npx cdk diff -c env=dev`
+- インフラ確認: `cd infra && npm run build && npm test` / 差分確認: `cd infra && npx cdk diff -c env=dev -c imageTag=<SHA> -c hostedZoneId=<ID>`（値の決め方は infra/CLAUDE.md）
 
 Claude が実行するとき:
 - `docker compose exec` には `-T` を付ける（TTY がないため）
