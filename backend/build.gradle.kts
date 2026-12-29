@@ -30,6 +30,9 @@ dependencies {
 	implementation("software.amazon.awssdk:s3")
 	developmentOnly("org.springframework.boot:spring-boot-devtools")
 	runtimeOnly("org.postgresql:postgresql")
+	// AWS で DB の認証情報を Secrets Manager から取る（application-aws.yml。docs/decisions.md #78）
+	runtimeOnly("software.amazon.jdbc:aws-advanced-jdbc-wrapper:4.8.0")
+	runtimeOnly("software.amazon.awssdk:secretsmanager")
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-flyway-test")

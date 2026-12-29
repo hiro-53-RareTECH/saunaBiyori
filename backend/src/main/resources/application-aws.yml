@@ -1,0 +1,18 @@
+# AWS（ECS）で使う設定。SPRING_PROFILES_ACTIVE=aws で有効にする（docs/decisions.md #78）
+# RDS のパスワードは Secrets Manager で自動ローテーションされる。環境変数で受け取ると起動時の値のままになるので、
+# AWS Advanced JDBC Wrapper が接続のたびにシークレットを参照し、認証に失敗したら取り直す
+spring:
+  datasource:
+    url: jdbc:aws-wrapper:postgresql://${DB_HOST}:5432/sauna
+    # シークレットの username・password を使う
+    username: ""
+    password: ""
+    hikari:
+      data-source-properties:
+        wrapperPlugins: awsSecretsManager
+        # リージョンは ARN から決まる
+        secretsManagerSecretId: ${DB_SECRET_ARN}
+        # ローテーション中は DB のパスワードが先に変わり、シークレットの更新が1分ほど遅れることがある。
+        # その間に起動すると最初の接続の失敗で起動エラーになるので、更新されるまで再試行する
+        secretsManagerConnectRetryTimeoutMs: "120000"
+        secretsManagerConnectRetryIntervalMs: "2000"

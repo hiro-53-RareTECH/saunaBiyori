@@ -1,6 +1,9 @@
 spring:
   application:
     name: sauna-biyori
+  lifecycle:
+    # 停止時に処理中のリクエストを待つ時間。ECS が強制終了するまでの 30秒より短くする
+    timeout-per-shutdown-phase: 20s
   web:
     error:
       # エラーレスポンスにスタックトレースを含めない（DevTools の既定値 always を上書き）

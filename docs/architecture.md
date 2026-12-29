@@ -59,14 +59,14 @@ VPC: 10.0.0.0/16
 
 ## ECS on Fargate
 - ECS クラスター1つに、サービスを2つ（フロント、Spring）。各サービスのタスクは 1a・1c に1つずつ（希望数2）
-- タスク定義は2つ。ECR のイメージ、CPU/メモリ、Secrets Manager の参照、ログ設定（awslogs → CloudWatch Logs）を定義
+- タスク定義は2つ。ECR のイメージ、CPU/メモリ、環境変数（DB は接続先とシークレットの ARN だけ）、ログ設定（awslogs → CloudWatch Logs）を定義
 - フロント（nginx）
   - Dockerfile はマルチステージ：Node.js のイメージで `npm run build` → 成果物を nginx のイメージにコピー
   - React Router のため、見つからないパスは `index.html` を返す（`try_files $uri /index.html;`）
-  - `index.html` はキャッシュさせず、ハッシュ付きの JS・CSS は長期キャッシュ
+  - `index.html` は `no-cache`（使う前に毎回、更新を確認する）、ハッシュ付きの JS・CSS（`/assets/`）は1年キャッシュ。`/assets/` にないファイルは 404
 - Spring
   - REST API（JSON）。ALB の後ろにあるので `server.forward-headers-strategy=framework`
-  - `server.shutdown=graceful`（ローリング更新やスケールインで SIGTERM を受けたとき、処理中のリクエストを終えてから止まる）
+  - `server.shutdown=graceful`（ローリング更新やスケールインで SIGTERM を受けたとき、処理中のリクエストを終えてから止まる。待つのは20秒まで。ECS が強制終了するまでの 30秒より短くする）
   - S3 のリージョンは ap-northeast-1 を明示する（`S3_REGION`、既定値 ap-northeast-1）
   - フロントのコンテナから Spring への通信はないので、Service Connect は使わない
 - ECS Exec を有効にし、SSM 経由でコンテナに接続できるようにする（タスクロールに ssmmessages の権限）
@@ -89,7 +89,7 @@ VPC: 10.0.0.0/16
 - RDS for PostgreSQL、プライベートサブネット（DB）、マルチAZ（1a プライマリ、1c スタンバイ、同期レプリケーション）
 - インスタンスクラスは db.t4g.micro、ストレージは gp3 20GB（decisions #75）
 - 認証情報は RDS が管理する Secrets Manager のシークレットを使い、自動ローテーションする（既定は7日ごと）。Spring は管理ユーザー（sauna）で接続する（decisions #76）
-- Spring は起動時に Secrets を受け取るので、ローテーション後に接続できなくなる問題に対応する（backend/CLAUDE.md 参照）
+- Spring は AWS Advanced JDBC Wrapper でシークレットを直接読み、認証に失敗したら取り直す。ローテーション後も再起動なしで接続できる（decisions #78）。タスクロールに、このシークレットだけの読み取り権限を付ける
 
 ## セキュリティグループ
 | SG | インバウンド | アウトバウンド |
