@@ -33,8 +33,8 @@ CDK（TypeScript）のプロジェクト。今あるのは `AuthStack`（roadmap
 - ECSタスクはプライベートサブネットに置き、パブリックIPを割り当てない
 - セキュリティグループは docs/architecture.md の表どおり。送信元は CIDR ではなく SG で指定する
 - ALB の `/api/*` ルールは JWT 検証アクション（Cognito の JWKS、`iss`、`token_use=access`、`client_id`）→ Spring へ転送。CDK の L2 が未対応なら L1（`CfnListenerRule`）で書く
-- 機密情報はタスク定義の `secrets` で Secrets Manager から渡す。`environment` に平文で書かない
-- タスクロールは最小権限: 写真バケットの `users/*` への Get/Put/Delete、ECS Exec 用の ssmmessages。実行ロールは ECR の pull、ログ出力、該当シークレットの取得だけ
+- 機密情報は `environment` に平文で書かない。DB の認証情報はタスク定義の `secrets` でも渡さず、Spring が Secrets Manager から直接読む（起動時の値のままになり、ローテーション後に接続できなくなるため）。タスクには `SPRING_PROFILES_ACTIVE=aws`・`DB_HOST`・`DB_SECRET_ARN` を渡す（docs/decisions.md #78）
+- タスクロールは最小権限: 写真バケットの `users/*` への Get/Put/Delete、ECS Exec 用の ssmmessages、Spring は RDS のシークレットの読み取り（そのシークレットだけ）。実行ロールは ECR の pull とログ出力だけ
 - CloudWatch Logs のロググループは保存期間を必ず指定する（既定は無期限。1か月にする）
 - 写真バケットは Block Public Access、CORS の許可オリジンはアプリのドメインだけ（GET・PUT）
 - CloudFormation に渡る文字列（Output・パラメータ・リソースの description など）は英語（ASCII）で書く。日本語は「?」に化けて保存され、`cdk diff` に差分が出続ける。コードのコメントは日本語でよい

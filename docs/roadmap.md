@@ -53,10 +53,11 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
 リポジトリは Public なので、AWS のアカウント ID・Route 53 のホストゾーン ID・Cognito の ID はリポジトリに書かない。ローカルは `.env` と `cdk -c`、CI はアカウント ID を含む値（アカウント ID、OIDC のロールの ARN）を Secrets、Cognito の ID を Variables で渡す（decisions #70）。
 イメージは手元でビルドせず、GitHub Actions で作って ECR に push する（decisions #73）。
 
-- [ ] 5-1 `feature/prod-readiness`: アプリ側の本番準備（AWS には何も作らない）
+- [x] 5-1 `feature/prod-readiness`: アプリ側の本番準備（AWS には何も作らない）
   - frontend: nginx.conf（try_files、/healthz）と prod ステージの確認、キャッシュ設定（`index.html` は no-cache、`/assets/` は長期キャッシュ）
   - backend: /actuator/health、ALB 配下の設定（forward-headers・graceful shutdown）、DB 認証情報のローテーション対応
   - docker compose の prod-like プロファイルで nginx + Spring を確認
+  - 細かい設定は decisions #78
 - [x] 5-2 `feature/ci`: デプロイの前提になる CI の見直し（PR ごとの CI は 0章で作成済み）
   - prod イメージのビルドに Cognito の ID（`VITE_*`）を GitHub の Variables から渡せるようにする
   - infra の `cdk synth`（ダミーの context）を CI で確認、秘密情報のスキャンを追加（Public リポジトリのため）
@@ -165,6 +166,7 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
 - [ ] 5-5 `feature/infra-app`: AppStack（ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）。ECR にイメージがある状態で、最初から希望タスク数 2 で作る
   - ホストゾーンはコンソールで作成済みのものを `HostedZone.fromHostedZoneAttributes`（ID とドメイン名）で参照する（CDK では作らない）
   - **前提条件**: 5-1 の DB パスワードのローテーション対応が終わっていること（RDS が管理するシークレットは既定で7日ごとに変わり、対応がないと Spring が DB に接続できなくなる）
+  - Spring のタスクには `SPRING_PROFILES_ACTIVE=aws`・`DB_HOST`・`DB_SECRET_ARN` を渡し、タスクロールに RDS のシークレットの読み取り権限を付ける。使うイメージは 5-1 のマージ以降の SHA にする。ローテーション中の起動では DB への接続を最大2分待つので、ヘルスチェックの猶予期間はそれより長くする（decisions #78）
   - ホストゾーン ID を `-c` で受け取る仕組み（`lib/config.ts`）。`fromLookup` は使わない（decisions #70）。CI の `cdk synth` にはダミーの値を渡す
   - 検討事項: Cognito の ID の受け渡し。スタック間参照は使わず、AuthStack が SSM パラメータストアに ID を書き、AppStack がそれを読む案（`-c` で渡す案と比べて決める）
   - 検討事項: AppStack で最初に使うイメージのタグの渡し方と、5-6 のワークフローでタスク定義を更新したあとに `cdk deploy` で古いタグに戻らないようにする方法

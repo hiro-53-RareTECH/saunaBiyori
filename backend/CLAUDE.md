@@ -30,7 +30,8 @@
 
 ## AWS上で動かすときの注意（docs/architecture.md）
 - ログは標準出力に出す（awslogs → CloudWatch Logs）。ファイルに書かない
-- DBの認証情報は Secrets Manager から渡され、自動ローテーションされる。認証エラー時に最新のシークレットを取り直す（AWS Advanced JDBC Wrapper の Secrets Manager プラグインなど）
+- AWS では `SPRING_PROFILES_ACTIVE=aws`（`application-aws.yml`）で動かし、`DB_HOST` と `DB_SECRET_ARN` を渡す。ローカルの `DB_URL`・`DB_USERNAME`・`DB_PASSWORD` は使わない
+- DBの認証情報は Secrets Manager で自動ローテーションされる。AWS Advanced JDBC Wrapper がシークレットを読み、認証に失敗したら取り直す（docs/decisions.md #78。テストは `common/DatabaseSecretRotationTest`）
 
 ## Spring Boot 4 の注意
 - スターターは機能ごと（`spring-boot-starter-webmvc` など）で、テスト用も機能ごとに `-test` がある
