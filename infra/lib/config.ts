@@ -20,3 +20,11 @@ export const AVAILABILITY_ZONES = ['ap-northeast-1a', 'ap-northeast-1c'];
 /** アプリを公開するドメイン（docs/decisions.md #67）。www は使わない（#72） */
 export const DOMAIN_NAME = 'sauna-biyori.com';
 export const APP_ORIGIN = `https://${DOMAIN_NAME}`;
+
+/**
+ * main ブランチで動く GitHub Actions の OIDC トークンの `sub`（docs/decisions.md #77）。
+ * 2026-07-15 以降に作られたリポジトリでは、所有者とリポジトリの名前に変わらない数値 ID が付く。
+ * `repo:所有者/名前:ref:...` の古い形式では一致しない。ID は GitHub の API で誰でも見られる値
+ */
+export const GITHUB_MAIN_SUBJECT =
+  'repo:hiro-53-RareTECH@194663299/saunaBiyori@1493845438:ref:refs/heads/main';
