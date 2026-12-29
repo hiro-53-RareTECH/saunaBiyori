@@ -1,0 +1,87 @@
+# main へのマージで、本番用（prod ステージ）のイメージを作って ECR に push する（docs/decisions.md #69・#73・#77）
+# push するだけで、動いているアプリは変わらない。デプロイは別のワークフローで行う（roadmap 5-6）
+# push 用ロールは main ブランチの実行だけが引き受けられる（infra/lib/ecr-stack.ts）。ほかのブランチや environment を付けたジョブでは使えない
+name: Push images
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  # OIDC のトークンを発行する（AWS のアクセスキーは保存しない）
+  id-token: write
+
+# どのマージのイメージも残すため、concurrency（実行中のものを止める設定）は付けない
+
+env:
+  AWS_REGION: ap-northeast-1
+
+jobs:
+  push:
+    name: ECR への push（${{ matrix.app }}）
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Cognito の ID はビルドした JS に入る値なので Variables で渡す（docs/decisions.md #70）
+          - app: frontend
+            build-args: |
+              VITE_USER_POOL_ID=${{ vars.VITE_USER_POOL_ID }}
+              VITE_USER_POOL_CLIENT_ID=${{ vars.VITE_USER_POOL_CLIENT_ID }}
+          - app: backend
+            build-args: ''
+    env:
+      REPOSITORY: sauna-biyori-dev-${{ matrix.app }}
+    steps:
+      # 空のままビルドするとログインできないイメージになり、タグを上書きできないので直せない
+      - name: Cognito の ID が登録されているか確認
+        if: matrix.app == 'frontend'
+        env:
+          USER_POOL_ID: ${{ vars.VITE_USER_POOL_ID }}
+          USER_POOL_CLIENT_ID: ${{ vars.VITE_USER_POOL_CLIENT_ID }}
+        run: |
+          if [ -z "$USER_POOL_ID" ] || [ -z "$USER_POOL_CLIENT_ID" ]; then
+            echo "::error::GitHub の Variables に VITE_USER_POOL_ID と VITE_USER_POOL_CLIENT_ID を登録してください"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # タグは上書きできないので、同じコミットで再実行したときは push 済みのほうを飛ばす
+      - name: 同じタグのイメージがすでにあるか確認
+        id: existing
+        run: |
+          count=$(aws ecr batch-get-image --repository-name "$REPOSITORY" \
+            --image-ids "imageTag=$GITHUB_SHA" --query 'length(images)' --output text)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" != "0" ]; then
+            echo "::notice::$REPOSITORY:$GITHUB_SHA は push 済みなので、ビルドしません"
+          fi
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        if: steps.existing.outputs.count == '0'
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.existing.outputs.count == '0'
+
+      - uses: docker/build-push-action@v7
+        if: steps.existing.outputs.count == '0'
+        with:
+          context: ${{ matrix.app }}
+          target: prod
+          platforms: linux/amd64
+          push: true
+          # アカウント ID は Secrets から渡し、ログで伏せ字にする
+          tags: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/${{ env.REPOSITORY }}:${{ github.sha }}
+          build-args: ${{ matrix.build-args }}
+          # 付けると1回の push で ECR に複数の項目ができ、「新しい順に 10 個」の数が合わなくなる
+          provenance: false
+          # キャッシュは CI（ci.yml の docker ジョブ）が作ったものを読むだけ
+          cache-from: type=gha,scope=${{ matrix.app }}

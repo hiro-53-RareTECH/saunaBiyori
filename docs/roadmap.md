@@ -125,8 +125,43 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
     - RDS の停止は最長7日で、過ぎると自動で起動して課金が再開する。NAT Gateway は停止できない（止めるには削除する）
     - RDS と写真バケットは RETAIN なので、`cdk destroy` では消えず課金が続く。RDS が残っていると SG・サブネット・VPC も削除できないので、先に RDS の削除保護を外して手動で削除してから、Data → Network の順に destroy する。DB サブネットグループ・写真バケット・`/aws/rds/instance/` のロググループも手動で削除する
 - [ ] 5-4 `feature/ecr-image-push`: EcrStack（ECR のリポジトリ frontend・backend、RETAIN にしない）、GitHub の OIDC プロバイダーと push 用ロール（main ブランチからだけ、ECR への push だけ）、main へのマージでイメージ（prod ステージ）を作成して ECR に push するワークフロー（タグはコミットの SHA）
-  - EcrStack の deploy 後、main にマージして最初のイメージを GitHub Actions で push する（手元ではビルドしない）
-  - GitHub に Secrets（アカウント ID、ロールの ARN）と Variables（Cognito の ID）を登録する
+  - [x] コードとテスト、`cdk synth`、空のテンプレートとの `cdk diff`（細かい設定は decisions #77）
+  - [ ] deploy・GitHub の設定・最初のイメージの push（下の手順。終わったら 5-4 にチェックを付ける）
+  - **5-3 の deploy やドメインの登録を待たずに deploy してよい**（ほかのスタックに依存しない。費用は ECR に保存したイメージの分だけ）
+  - **手順**（人間が行う。AWS にログインした状態で、リージョンは ap-northeast-1。1〜4 は PR のブランチを取得して行い、**4 が終わってからマージする**）
+    1. GitHub の OIDC プロバイダーがアカウントにまだないことを確認する。何も表示されなければよい。表示されたら deploy せず、既存のものを使う形にコードを直す（1つのアカウントに同じ URL のものは1つしか作れない）
+       ```bash
+       export AWS_REGION=ap-northeast-1
+       aws iam list-open-id-connect-providers --query "OpenIDConnectProviderList[?contains(Arn, 'token.actions.githubusercontent.com')]" --output text
+       ```
+    2. OIDC の `sub` が、想定した形式であることを確認する。`repo:hiro-53-RareTECH@194663299/saunaBiyori@1493845438` と表示されればよい（末尾に `:` が付いていてもよい）。違うものが出たら deploy せず、`infra/lib/config.ts` の `GITHUB_MAIN_SUBJECT` を見直す
+       ```bash
+       gh api repos/hiro-53-RareTECH/saunaBiyori/actions/oidc/customization/sub --jq .sub_claim_prefix
+       ```
+    3. 差分を確認して deploy する。リポジトリ2つ、OIDC プロバイダー、ロールとポリシーの追加だけになる。最後に表示される `ImagePushRoleArn` を次で使う
+       ```bash
+       cd infra && npm ci && npm run build && npm test
+       npx cdk diff -c env=dev SaunaBiyori-dev-Ecr
+       npx cdk deploy -c env=dev SaunaBiyori-dev-Ecr
+       ```
+    4. GitHub の Settings → Secrets and variables → Actions に、Repository の Secrets と Variables として登録する（Environment のほうに登録すると読めない）
+
+       | 種類 | 名前 | 値 |
+       |---|---|---|
+       | Secrets | `AWS_ACCOUNT_ID` | AWS のアカウント ID（12桁の数字） |
+       | Secrets | `AWS_ECR_PUSH_ROLE_ARN` | 3 の `ImagePushRoleArn` |
+       | Variables | `VITE_USER_POOL_ID` | `.env` の `USER_POOL_ID`（5-2 で登録済みなら不要） |
+       | Variables | `VITE_USER_POOL_CLIENT_ID` | `.env` の `USER_POOL_CLIENT_ID`（5-2 で登録済みなら不要） |
+    5. PR を main にマージする。GitHub の Actions で「Push images」の2つのジョブ（frontend・backend）が成功することを確認する
+    6. ECR の両方のリポジトリに、main の最新のコミットの SHA のタグがあることを確認する
+       ```bash
+       git switch main && git pull && git rev-parse HEAD
+       for app in frontend backend; do
+         aws ecr describe-images --repository-name "sauna-biyori-dev-$app" \
+           --query 'imageDetails[].{Tag:imageTags[0],Pushed:imagePushedAt,Scan:imageScanStatus.status,Findings:imageScanFindingsSummary.findingSeverityCounts}' --output json
+       done
+       ```
+  - うまくいかないとき: 設定を直したら、Actions の画面で失敗したジョブを再実行する（push 済みのほうは飛ばされる）。「Not authorized to perform sts:AssumeRoleWithWebIdentity」は、`sub` の形式（2）かロールの ARN（4）が違う
 - [ ] 5-5 `feature/infra-app`: AppStack（ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）。ECR にイメージがある状態で、最初から希望タスク数 2 で作る
   - ホストゾーンはコンソールで作成済みのものを `HostedZone.fromHostedZoneAttributes`（ID とドメイン名）で参照する（CDK では作らない）
   - **前提条件**: 5-1 の DB パスワードのローテーション対応が終わっていること（RDS が管理するシークレットは既定で7日ごとに変わり、対応がないと Spring が DB に接続できなくなる）
@@ -134,6 +169,7 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
   - 検討事項: Cognito の ID の受け渡し。スタック間参照は使わず、AuthStack が SSM パラメータストアに ID を書き、AppStack がそれを読む案（`-c` で渡す案と比べて決める）
   - 検討事項: AppStack で最初に使うイメージのタグの渡し方と、5-6 のワークフローでタスク定義を更新したあとに `cdk deploy` で古いタグに戻らないようにする方法
 - [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（タグを指定して ECS を更新。GitHub の Environments（`dev`）の必須レビュー担当者の承認を挟む。1つ前のタグで戻せる）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`：ECS Exec での接続、使わない期間の停止、公開終了時の削除）
+  - 検討事項: ECR は新しい順に 10 個しか残さず、docs だけのマージでもイメージが増える。デプロイしないままマージを重ねると、動いているイメージが ECR から消え、ECS がタスクを起動し直せなくなる（1つ前のタグにも戻せない）。残す数を増やす、docs だけのマージではイメージを作らない、などから決める
 
 ## 6. 運用
 - [ ] S3 にあって DB にない孤立ファイルの掃除（定期処理）（記録の削除などで S3 の削除に失敗したもの。ERROR ログ「S3 のオブジェクトを削除できませんでした」で見つかる。decisions #60）。アップロードしたがプロフィールに設定しなかった画像（`users/{id}/profile/` のうち users.profile_image_key にないもの。decisions #62）も対象

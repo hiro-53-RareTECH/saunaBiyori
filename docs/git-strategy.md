@@ -46,7 +46,7 @@
 
 ### デプロイ
 - AWS 上の環境は dev の1つだけ（https://sauna-biyori.com。docs/decisions.md #66）
-- main へのマージで、GitHub Actions が Docker イメージ（prod ステージ）を作成して ECR に push する（タグはコミットの SHA）。これだけでは動いているアプリは変わらない
+- main へのマージで、GitHub Actions（`.github/workflows/push-image.yml`）が Docker イメージ（prod ステージ）を作成して ECR に push する（タグはコミットの SHA）。これだけでは動いているアプリは変わらない
 - デプロイは、GitHub Actions のデプロイ用ワークフローを手動で実行し（タグを指定）、GitHub の Environments（`dev`）の必須レビュー担当者（開発者本人）が承認すると ECS が更新される（decisions #69）
 - 問題があれば、デプロイ用ワークフローを1つ前のイメージのタグで実行し直して戻す（これも承認を挟む）
 - アカウント ID・ロールの ARN は GitHub の Secrets、Cognito の ID は Variables で渡し、リポジトリには書かない（decisions #70）

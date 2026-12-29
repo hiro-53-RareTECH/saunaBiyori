@@ -106,10 +106,10 @@ VPC: 10.0.0.0/16
 
 ## IaC・デプロイ
 - AWS CDK（TypeScript）で全リソースを管理（infra/CLAUDE.md）。例外は Route 53 のホストゾーンと AWS Budgets（コンソールで作成。decisions #68・#71）
-- ECR は AppStack と別の `EcrStack`。RETAIN にせず、スタックの削除と一緒にイメージごと消す（decisions #73）
+- ECR は AppStack と別の `EcrStack`。RETAIN にせず、スタックの削除と一緒にイメージごと消す（decisions #73）。push 時に脆弱性スキャンを行い、タグは上書き禁止、新しい順に 10 個だけ残す（decisions #77）
 - GitHub Actions（AWSへは OIDC で認証。アクセスキーは保存しない）
   1. PR ごと: frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルド
-  2. main にマージ: frontend・backend それぞれ Docker イメージ（prod ステージ）を作成 → ECR に push（タグはコミットのSHA）。動いているアプリは変わらない。イメージは手元ではビルドしない（decisions #73）
+  2. main にマージ（`push-image.yml`）: frontend・backend それぞれ Docker イメージ（prod ステージ）を作成 → ECR に push（タグはコミットのSHA）。動いているアプリは変わらない。イメージは手元ではビルドしない（decisions #73）
   3. デプロイ: デプロイ用ワークフローを手動で実行（タグを指定）→ GitHub Environments（`dev`）の必須レビュー担当者の承認 → タスク定義を更新 → ECS サービスを更新（ローリング更新、サーキットブレーカー有効）。戻すときは1つ前のタグで実行し直す。AWS の環境は dev の1つだけ（decisions #66・#69）
   4. OIDC のロールは2つ: push 用（main ブランチのワークフローからだけ、ECR への push だけ）と、デプロイ用（Environment `dev` のジョブからだけ）。アカウント ID・ロールの ARN は GitHub の Secrets（ログで伏せ字になる）、Cognito の ID は Variables で渡す（decisions #70）
   5. infra に変更があるときだけ `cdk deploy`（人間が実行する）

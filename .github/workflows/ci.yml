@@ -137,7 +137,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
-      # 本番と同じ prod ステージ。確認だけなので push しない（ECR への push は roadmap 5章のデプロイ用ワークフロー）
+      # 本番と同じ prod ステージ。確認だけなので push しない（ECR への push は main へのマージ後に push-image.yml で行う）
       - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.app }}
