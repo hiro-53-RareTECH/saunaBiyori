@@ -1,7 +1,7 @@
 # infra（AWS CDK / TypeScript）
 
 構成と理由は docs/architecture.md、図は docs/aws/aws-architecture.drawio。この2つと食い違う変更をしない。
-CDK（TypeScript）のプロジェクト。今あるのは `AuthStack`（roadmap 1章）と `NetworkStack`・`DataStack`（5-3）。ほかのスタックは roadmap 5章で作る。infra だけはホストの Node（22 以上）で実行する（コンテナにしない）。
+CDK（TypeScript）のプロジェクト。今あるのは `AuthStack`（roadmap 1章）、`NetworkStack`・`DataStack`（5-3）、`EcrStack`（5-4）。ほかのスタックは roadmap 5章で作る。infra だけはホストの Node（22 以上）で実行する（コンテナにしない）。
 
 - `bin/infra.ts` エントリ。`-c env=dev` を `lib/config.ts` の `resolveEnvName` で検証し、未指定ならエラーで止める。スタック名は `SaunaBiyori-<env>-<名前>`、リージョンは ap-northeast-1
 - `lib/*-stack.ts` スタック、`test/*.test.ts` テスト（jest + ts-jest。型チェックは `npm run build`）
@@ -11,8 +11,8 @@ CDK（TypeScript）のプロジェクト。今あるのは `AuthStack`（roadmap
 - `NetworkStack` VPC、NAT Gateway、S3ゲートウェイ型エンドポイント、VPC Flow Logs、Spring の SG（RDS の SG が参照するためここで作る。8080 の許可は AppStack で足す）。AZ は `lib/config.ts` に固定し、`availabilityZones` を上書きして lookup を防ぐ
 - `AuthStack` Cognito ユーザープール、アプリクライアント（クライアントシークレットなし、SRP のみ、OAuth なし）。出力 `UserPoolId`・`UserPoolClientId` を `.env` に記入する。メールアドレス変更は確認まで元のアドレスを保つ（`keepOriginal`。マイページが前提にしている。docs/decisions.md #63）
 - `DataStack` RDS for PostgreSQL、Secrets Manager（RDS が管理するシークレット、自動ローテーション。docs/decisions.md #75）、写真用S3バケット（プロフィール画像も同じバケットの `users/{id}/profile/`）
-- `EcrStack`（5-4）ECR のリポジトリ（frontend・backend）、GitHub Actions 用の OIDC プロバイダーとロール。ECR は RETAIN にしない（`removalPolicy: DESTROY` と `emptyOnDelete: true` で、スタックの削除と一緒にイメージごと消す。イメージは CI で作り直せる。docs/decisions.md #73）
-  - push 用ロール: main ブランチのワークフローからだけ引き受けられ、ECR への push だけ許可（5-4）
+- `EcrStack` ECR のリポジトリ（frontend・backend）、GitHub Actions 用の OIDC プロバイダーとロール。ECR は RETAIN にしない（`removalPolicy: DESTROY` と `emptyOnDelete: true` で、スタックの削除と一緒にイメージごと消す。イメージは CI で作り直せる。docs/decisions.md #73）。push 時にスキャン、タグは上書き禁止、新しい順に 10 個だけ残す（#77）。リポジトリ名は `.github/workflows/push-image.yml` でも使うので、変えるときは両方を直す
+  - push 用ロール: main ブランチのワークフローからだけ引き受けられ、ECR への push だけ許可。信頼ポリシーの `sub` は数値 ID の入った形式（`lib/config.ts` の `GITHUB_MAIN_SUBJECT`。docs/decisions.md #77）
   - デプロイ用ロール: Environment `dev` のジョブからだけ引き受けられ、ECS の更新に必要な権限だけ許可（5-6）
 - `AppStack`（5-5）ECSクラスター、サービス2つ（nginx・Spring、ECR のイメージで最初から希望タスク数 2）、ALB、ACM（DNS 検証）、WAF、Route 53 の Alias レコード（A・AAAA。sauna-biyori.com そのものに付けるため CNAME は使えない）。Cognito は AuthStack の既存の dev のユーザープールを使う（ID の受け渡しは 5-5 で決める。roadmap 参照）
 
