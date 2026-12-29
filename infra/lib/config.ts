@@ -13,3 +13,10 @@ export function resolveEnvName(value: unknown): EnvName {
     `環境を -c env=<${ENV_NAMES.join('|')}> で指定してください（指定された値: ${String(value)}）`,
   );
 }
+
+/** NAT・ECS・RDS を置く AZ（docs/architecture.md「ネットワーク」） */
+export const AVAILABILITY_ZONES = ['ap-northeast-1a', 'ap-northeast-1c'];
+
+/** アプリを公開するドメイン（docs/decisions.md #67）。www は使わない（#72） */
+export const DOMAIN_NAME = 'sauna-biyori.com';
+export const APP_ORIGIN = `https://${DOMAIN_NAME}`;

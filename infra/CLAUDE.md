@@ -1,16 +1,16 @@
 # infra（AWS CDK / TypeScript）
 
 構成と理由は docs/architecture.md、図は docs/aws/aws-architecture.drawio。この2つと食い違う変更をしない。
-CDK（TypeScript）のプロジェクト。今あるのは `AuthStack` だけ（roadmap 1章）。ほかのスタックは roadmap 5章で作る。infra だけはホストの Node（22 以上）で実行する（コンテナにしない）。
+CDK（TypeScript）のプロジェクト。今あるのは `AuthStack`（roadmap 1章）と `NetworkStack`・`DataStack`（5-3）。ほかのスタックは roadmap 5章で作る。infra だけはホストの Node（22 以上）で実行する（コンテナにしない）。
 
 - `bin/infra.ts` エントリ。`-c env=dev` を `lib/config.ts` の `resolveEnvName` で検証し、未指定ならエラーで止める。スタック名は `SaunaBiyori-<env>-<名前>`、リージョンは ap-northeast-1
 - `lib/*-stack.ts` スタック、`test/*.test.ts` テスト（jest + ts-jest。型チェックは `npm run build`）
 - アプリは `tsx` で実行する（ts-node は TypeScript 6 の非推奨オプションでエラーになるため）
 
 ## スタック
-- `NetworkStack` VPC、NAT Gateway、S3ゲートウェイ型エンドポイント、VPC Flow Logs
+- `NetworkStack` VPC、NAT Gateway、S3ゲートウェイ型エンドポイント、VPC Flow Logs、Spring の SG（RDS の SG が参照するためここで作る。8080 の許可は AppStack で足す）。AZ は `lib/config.ts` に固定し、`availabilityZones` を上書きして lookup を防ぐ
 - `AuthStack` Cognito ユーザープール、アプリクライアント（クライアントシークレットなし、SRP のみ、OAuth なし）。出力 `UserPoolId`・`UserPoolClientId` を `.env` に記入する。メールアドレス変更は確認まで元のアドレスを保つ（`keepOriginal`。マイページが前提にしている。docs/decisions.md #63）
-- `DataStack` RDS for PostgreSQL、Secrets Manager（自動ローテーション）、写真用S3バケット（プロフィール画像も同じバケットの `users/{id}/profile/`）
+- `DataStack` RDS for PostgreSQL、Secrets Manager（RDS が管理するシークレット、自動ローテーション。docs/decisions.md #75）、写真用S3バケット（プロフィール画像も同じバケットの `users/{id}/profile/`）
 - `EcrStack`（5-4）ECR のリポジトリ（frontend・backend）、GitHub Actions 用の OIDC プロバイダーとロール。ECR は RETAIN にしない（`removalPolicy: DESTROY` と `emptyOnDelete: true` で、スタックの削除と一緒にイメージごと消す。イメージは CI で作り直せる。docs/decisions.md #73）
   - push 用ロール: main ブランチのワークフローからだけ引き受けられ、ECR への push だけ許可（5-4）
   - デプロイ用ロール: Environment `dev` のジョブからだけ引き受けられ、ECS の更新に必要な権限だけ許可（5-6）
@@ -35,6 +35,7 @@ CDK（TypeScript）のプロジェクト。今あるのは `AuthStack` だけ（
 - ALB の `/api/*` ルールは JWT 検証アクション（Cognito の JWKS、`iss`、`token_use=access`、`client_id`）→ Spring へ転送。CDK の L2 が未対応なら L1（`CfnListenerRule`）で書く
 - 機密情報はタスク定義の `secrets` で Secrets Manager から渡す。`environment` に平文で書かない
 - タスクロールは最小権限: 写真バケットの `users/*` への Get/Put/Delete、ECS Exec 用の ssmmessages。実行ロールは ECR の pull、ログ出力、該当シークレットの取得だけ
+- CloudWatch Logs のロググループは保存期間を必ず指定する（既定は無期限。1か月にする）
 - 写真バケットは Block Public Access、CORS の許可オリジンはアプリのドメインだけ（GET・PUT）
 - CloudFormation に渡る文字列（Output・パラメータ・リソースの description など）は英語（ASCII）で書く。日本語は「?」に化けて保存され、`cdk diff` に差分が出続ける。コードのコメントは日本語でよい
 - ECS サービスはデプロイのサーキットブレーカー（ロールバックあり）と ECS Exec を有効にする
