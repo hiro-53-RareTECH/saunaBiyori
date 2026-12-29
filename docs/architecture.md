@@ -47,7 +47,7 @@ VPC: 10.0.0.0/16
 - アプリは https://sauna-biyori.com （サブドメインなし）で公開する。環境は dev の1つだけ（docs/decisions.md #66・#67）
 - DNS は Route 53 のホストゾーンで管理する。ドメインはお名前.com で取得し、ネームサーバーを Route 53 のホストゾーンのものに変更する
 - ホストゾーンはネームサーバーが変わらないよう CDK では作らず、コンソールで作成したものを ID で参照する（`HostedZone.fromHostedZoneAttributes`。ID は `cdk -c` で渡し、リポジトリに書かない。decisions #68・#70）
-- ドメインそのもの（Zone Apex）に付けるため、CNAME は使えない。ALB へは **Alias レコード**（A・AAAA）で向ける（CDK でホストゾーンに追加する）
+- ドメインそのもの（Zone Apex）に付けるため、CNAME は使えない。ALB へは **Alias レコード**（A。VPC に IPv6 がないので AAAA は作らない）で向ける（CDK でホストゾーンに追加する）
 - ACM の証明書（sauna-biyori.com）は同じホストゾーンで DNS 検証する。ネームサーバーの切り替えが終わるまで検証は完了しない（decisions #71）
 - ALB で TLS を終端し、ACM の証明書を関連付ける。HTTP:80 は HTTPS へリダイレクト
 - ALB に AWS WAF（マネージドルール：Common、SQLi、Known bad inputs、IPレート制限）を関連付ける
@@ -70,6 +70,17 @@ VPC: 10.0.0.0/16
   - S3 のリージョンは ap-northeast-1 を明示する（`S3_REGION`、既定値 ap-northeast-1）
   - フロントのコンテナから Spring への通信はないので、Service Connect は使わない
 - ECS Exec を有効にし、SSM 経由でコンテナに接続できるようにする（タスクロールに ssmmessages の権限）
+- CPU・メモリは、nginx が 0.25 vCPU・0.5GB、Spring が 0.5 vCPU・1GB。JVM のヒープはメモリの 60%（約 615MB）まで（ヒープ以外に 250MB ほど使うため。`backend/Dockerfile`）
+- Spring のヘルスチェックは DB の状態も含むので、30秒間隔で5回続けて失敗したら異常とみなす（ローテーション中の1分ほどの接続エラーで、タスクを入れ替えないため）
+
+### IAM の権限
+| ロール | 権限 |
+|---|---|
+| Spring のタスクロール | 写真バケットの `users/*` への GetObject・PutObject・DeleteObject、写真バケットの ARN だけを対象にした `s3:ListBucket`、RDS のシークレット（それだけ）の読み取り、ECS Exec |
+| nginx のタスクロール | ECS Exec だけ |
+| 実行ロール（nginx・Spring） | 自分のリポジトリからの ECR の pull、ログ出力 |
+
+- `s3:ListBucket` は、存在しないファイルの確認（HeadObject）に S3 が 404 を返すために必要。ないと 403 になり、アップロードされていない写真の完了 API が 400 ではなく 500 を返す。バケット内のファイル名の一覧も取れる権限だが、アプリに一覧を返す処理はない
 
 ## 認証（Cognito）
 - Cognito ユーザープールでユーザーを管理し、認証機能を Spring で自前実装しない
@@ -110,10 +121,14 @@ VPC: 10.0.0.0/16
 - GitHub Actions（AWSへは OIDC で認証。アクセスキーは保存しない）
   1. PR ごと: frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルド
   2. main にマージ（`push-image.yml`）: frontend・backend それぞれ Docker イメージ（prod ステージ）を作成 → ECR に push（タグはコミットのSHA）。動いているアプリは変わらない。イメージは手元ではビルドしない（decisions #73）
-  3. デプロイ: デプロイ用ワークフローを手動で実行（タグを指定）→ GitHub Environments（`dev`）の必須レビュー担当者の承認 → タスク定義を更新 → ECS サービスを更新（ローリング更新、サーキットブレーカー有効）。戻すときは1つ前のタグで実行し直す。AWS の環境は dev の1つだけ（decisions #66・#69）
+  3. デプロイ: デプロイ用ワークフローを手動で実行（タグを指定）→ GitHub Environments（`dev`）の必須レビュー担当者の承認 → AppStack を `-c imageTag=<タグ>` を変えて `cdk deploy`（ECS サービスが更新される。decisions #79）。ローリング更新、サーキットブレーカー有効。戻すときは1つ前のタグで実行し直す。AWS の環境は dev の1つだけ（decisions #66・#69）
   4. OIDC のロールは2つ: push 用（main ブランチのワークフローからだけ、ECR への push だけ）と、デプロイ用（Environment `dev` のジョブからだけ）。アカウント ID・ロールの ARN は GitHub の Secrets（ログで伏せ字になる）、Cognito の ID は Variables で渡す（decisions #70）
   5. infra に変更があるときだけ `cdk deploy`（人間が実行する）
   6. Flyway のマイグレーションは Spring の起動時に実行
+- **スタック間の値の受け渡し**: 使っている値を、作った側のスタックで変えたり消したりしない
+  - CDK が作る Output（名前が `PublishOutput` で始まる）を、使う側が `Fn::GetStackOutput` で読む（`cdk.json` の `defaultCrossStackReferences: weak`）。CloudFormation の Export とは違い、**使われている間も変更・削除が止められない**。消すと、次に使う側を deploy したときに失敗する。値だけ変えると、使う側を deploy し直すまで古い値のままになる
+  - 値を変えるときは、作る側 → 使う側（AppStack）の順に両方 deploy する。やめるときは、使う側を先に deploy・削除する
+  - Cognito の ID は、AuthStack が SSM パラメータ（`/sauna-biyori/dev/cognito/...`）に書き、AppStack が deploy のときに読む。これも削除は止められない
 - ブランチ・PR の運用は docs/git-strategy.md
 
 ## コストの注意（短期公開用）
