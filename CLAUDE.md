@@ -11,6 +11,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
   - `screens.md` 画面一覧・遷移・使用API・画面共通の振る舞い、`screens/*.png` 画面デザイン
   - `dev-environment.md` 開発環境（compose のサービス、ハマりどころ）、`architecture.md` AWS構成
   - `decisions.md` 決定事項とその理由、docs と実装の食い違いの記録 / `roadmap.md` 実装の順番と進捗
+  - `operations.md` 運用の手順（デプロイ・元に戻す・ログ・費用を下げる・片付け）
   - `git-strategy.md` ブランチ・コミット・PR・デプロイの運用
 - `README.md`: レビュー者向けの起動手順。起動方法を変えたら README も更新する
 
@@ -19,7 +20,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
 |---|---|---|
 | Java | 25（Temurin、LTS） | `backend/Dockerfile`、`build.gradle.kts` の toolchain、`.github/workflows/ci.yml` |
 | Spring Boot / Gradle | 4.2.0 / 9.9.4 | `backend/build.gradle.kts`、`gradle-wrapper.properties` |
-| Node.js | 26（LTS） | `frontend/Dockerfile`、`.github/workflows/ci.yml` |
+| Node.js | 26（LTS） | `frontend/Dockerfile`、`.github/workflows/ci.yml`、`.github/workflows/deploy.yml` |
 | TypeScript | 6.0 系（7 にしない。frontend/CLAUDE.md） | `frontend/package.json` |
 | React / Vite / Tailwind CSS | 19 / 8 / 4 | `frontend/package-lock.json` |
 | PostgreSQL | 18（RDS と同じメジャー） | `compose.yaml`、`.github/workflows/ci.yml` |

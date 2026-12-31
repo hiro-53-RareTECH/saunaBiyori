@@ -1,0 +1,198 @@
+# 手動デプロイ。指定した SHA のイメージで AppStack だけを更新する（docs/operations.md、docs/decisions.md #69・#79・#80）
+# 元に戻すときも、戻したい SHA を指定してこのワークフローを実行する
+# Actions の画面で main を選んで実行し、GitHub の Environments（dev）の承認を通ってから動く
+name: Deploy
+run-name: dev へデプロイ（${{ inputs.sha }}）
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: デプロイするイメージの SHA（main のコミット、40桁）
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  # OIDC のトークンを発行する（AWS のアクセスキーは保存しない）
+  id-token: write
+
+# 同時に2つ実行しない。CloudFormation の更新の途中で止めないよう、実行中のものは取り消さずに待つ
+concurrency:
+  group: deploy-dev
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-northeast-1
+  APP_STACK: SaunaBiyori-dev-App
+
+jobs:
+  deploy:
+    name: AppStack のデプロイ
+    runs-on: ubuntu-24.04
+    # デプロイ用ロールの信頼ポリシーがこの名前を見ている（infra/lib/ecr-stack.ts）
+    environment:
+      name: dev
+      url: https://sauna-biyori.com
+    timeout-minutes: 60
+    defaults:
+      run:
+        # pipefail を有効にする（tee につないだ cdk の失敗を見落とさないため）
+        shell: bash
+        working-directory: infra
+    env:
+      # ${{ }} を run に直接書くと、入力がシェルのコードとして実行されるおそれがあるので環境変数で渡す
+      IMAGE_TAG: ${{ inputs.sha }}
+      HOSTED_ZONE_ID: ${{ secrets.HOSTED_ZONE_ID }}
+      NO_COLOR: '1'
+    steps:
+      - name: 入力と設定の確認
+        working-directory: .
+        env:
+          ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+          ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::main ブランチを選んで実行してください"
+            exit 1
+          fi
+          if ! [[ "$IMAGE_TAG" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::SHA は 40桁（0-9、a-f）で指定してください"
+            exit 1
+          fi
+          if [ -z "$ACCOUNT_ID" ] || [ -z "$ROLE_ARN" ] || [ -z "$HOSTED_ZONE_ID" ]; then
+            echo "::error::GitHub の Secrets に AWS_ACCOUNT_ID・AWS_DEPLOY_ROLE_ARN・HOSTED_ZONE_ID を登録してください"
+            exit 1
+          fi
+
+      # CDK のコードは main のものを使う。入力の SHA はイメージの指定だけに使う
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.15.0
+          package-manager-cache: false
+
+      - run: npm ci --no-fund --no-audit
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      # デプロイ用ロールには ECR などを読む権限がないので、bootstrap の読み取り専用ロールを引き受けて読む
+      - name: 読み取り用のプロファイルを作る
+        env:
+          ACCOUNT_ID: ${{ secrets.AWS_ACCOUNT_ID }}
+        run: |
+          cat > "$RUNNER_TEMP/aws-config" <<EOF
+          [profile lookup]
+          role_arn = arn:aws:iam::${ACCOUNT_ID}:role/cdk-hnb659fds-lookup-role-${ACCOUNT_ID}-${AWS_REGION}
+          credential_source = Environment
+          region = ${AWS_REGION}
+          EOF
+          echo "AWS_CONFIG_FILE=$RUNNER_TEMP/aws-config" >> "$GITHUB_ENV"
+
+      - name: ECR に frontend・backend のイメージがあるか確認
+        run: |
+          missing=0
+          for app in frontend backend; do
+            repository="sauna-biyori-dev-$app"
+            count=$(aws ecr batch-get-image --profile lookup --repository-name "$repository" \
+              --image-ids "imageTag=$IMAGE_TAG" --query 'length(images)' --output text)
+            if [ "$count" = "0" ]; then
+              echo "::error::$repository に $IMAGE_TAG のイメージがありません"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      # 戻すときに使う SHA が分かるように、今のタグを残しておく
+      - name: デプロイ前の ImageTag
+        run: |
+          if ! before=$(aws cloudformation describe-stacks --profile lookup --stack-name "$APP_STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='ImageTag'].OutputValue" --output text); then
+            before="取得できませんでした（AppStack がまだない場合など）"
+          fi
+          {
+            echo "## デプロイ"
+            echo "- 指定した SHA: \`$IMAGE_TAG\`"
+            echo "- デプロイ前の ImageTag: \`$before\`"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: cdk diff
+        run: |
+          context=(-c env=dev -c "imageTag=$IMAGE_TAG" -c "hostedZoneId=$HOSTED_ZONE_ID")
+          stacks=$(npx cdk list "${context[@]}" --no-notices)
+          if ! grep -qx "$APP_STACK" <<< "$stacks"; then
+            echo "::error::$APP_STACK がスタックの一覧にありません"
+            exit 1
+          fi
+
+          changed=()
+          for stack in "$APP_STACK" $(grep -vx "$APP_STACK" <<< "$stacks"); do
+            file="$RUNNER_TEMP/diff-$stack.txt"
+            npx cdk diff "$stack" --exclusively "${context[@]}" --no-notices 2>&1 | tee "$file"
+            if grep -q 'Number of stacks with differences: 0' "$file"; then
+              result="差分なし"
+            elif grep -q 'Number of stacks with differences: ' "$file"; then
+              result="差分あり"
+              if [ "$stack" != "$APP_STACK" ]; then changed+=("$stack"); fi
+            else
+              # 出力の形が変わったときに「差分なし」と扱わない
+              echo "::error::$stack の cdk diff の結果を読み取れません"
+              exit 1
+            fi
+            # サマリーは1ステップ 1MiB まで。全文はログにある
+            {
+              echo "<details><summary>cdk diff: $stack（$result）</summary>"
+              echo
+              echo '``````'
+              head -c 100000 "$file"
+              echo
+              echo '``````'
+              echo "</details>"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+          if [ "${#changed[@]}" -gt 0 ]; then
+            echo "::warning::AppStack 以外にも差分があります（このワークフローでは反映しません）: ${changed[*]}"
+            {
+              echo "> [!WARNING]"
+              echo "> AppStack 以外にも差分があります: ${changed[*]}"
+              echo "> このワークフローでは反映しません。手元で \`cdk diff\` を確認して deploy してください（docs/operations.md）"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: cdk deploy（AppStack だけ）
+        id: deploy
+        run: >-
+          npx cdk deploy "$APP_STACK" --exclusively
+          -c env=dev
+          -c "imageTag=$IMAGE_TAG"
+          -c "hostedZoneId=$HOSTED_ZONE_ID"
+          --require-approval never
+          --no-notices
+
+      # 失敗して自動でロールバックしたときも、今どのイメージなのかを出す
+      - name: デプロイ後の ImageTag
+        if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
+        env:
+          OUTCOME: ${{ steps.deploy.outcome }}
+        run: |
+          after=$(aws cloudformation describe-stacks --profile lookup --stack-name "$APP_STACK" \
+            --query "Stacks[0].Outputs[?OutputKey=='ImageTag'].OutputValue" --output text)
+          {
+            echo "## 結果"
+            echo "- cdk deploy: $OUTCOME"
+            echo "- デプロイ後の ImageTag: \`$after\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$OUTCOME" = "success" ] && [ "$after" != "$IMAGE_TAG" ]; then
+            echo "::error::デプロイ後の ImageTag が、指定した SHA と違います"
+            exit 1
+          fi

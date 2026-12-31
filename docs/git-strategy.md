@@ -48,6 +48,6 @@
 - AWS 上の環境は dev の1つだけ（https://sauna-biyori.com。docs/decisions.md #66）
 - main へのマージで、GitHub Actions（`.github/workflows/push-image.yml`）が Docker イメージ（prod ステージ）を作成して ECR に push する（タグはコミットの SHA）。これだけでは動いているアプリは変わらない
 - デプロイは、GitHub Actions のデプロイ用ワークフローを手動で実行し（タグを指定）、GitHub の Environments（`dev`）の必須レビュー担当者（開発者本人）が承認すると ECS が更新される（decisions #69）
-- ECS の更新は、AppStack を `-c imageTag=<タグ>` を変えて `cdk deploy` する方式だけにする（CDK の外でタスク定義を変えない。decisions #79）。デプロイ用ワークフロー（roadmap 5-6）ができるまでは、手元で `cdk deploy` する
-- 問題があれば、デプロイ用ワークフローを1つ前のイメージのタグで実行し直して戻す（これも承認を挟む）
-- アカウント ID・ロールの ARN は GitHub の Secrets、Cognito の ID は Variables で渡し、リポジトリには書かない（decisions #70）
+- ECS の更新は、AppStack を `-c imageTag=<タグ>` を変えて `cdk deploy` する方式だけにする（CDK の外でタスク定義を変えない。decisions #79）。ワークフロー（`.github/workflows/deploy.yml`）が更新するのは AppStack だけで、ほかのスタックは手元で `cdk deploy` する（decisions #80）
+- 問題があれば、デプロイ用ワークフローを1つ前のイメージのタグで実行し直して戻す（これも承認を挟む）。DB のマイグレーションは戻らないので、先に確認する。手順は docs/operations.md
+- アカウント ID・ロールの ARN・ホストゾーン ID は GitHub の Secrets、Cognito の ID は Variables で渡し、リポジトリには書かない（decisions #70）

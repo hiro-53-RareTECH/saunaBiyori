@@ -50,7 +50,7 @@
 
 ## 5. AWSへのデプロイ
 AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開する（www は使わない。decisions #66〜#73）。1ブランチ = 下の1項目。上から順に進める。
-リポジトリは Public なので、AWS のアカウント ID・Route 53 のホストゾーン ID・Cognito の ID はリポジトリに書かない。ローカルは `.env` と `cdk -c`、CI はアカウント ID を含む値（アカウント ID、OIDC のロールの ARN）を Secrets、Cognito の ID を Variables で渡す（decisions #70）。
+リポジトリは Public なので、AWS のアカウント ID・Route 53 のホストゾーン ID・Cognito の ID はリポジトリに書かない。ローカルは `.env` と `cdk -c`、CI はアカウント ID を含む値（アカウント ID、OIDC のロールの ARN）とホストゾーン ID を Secrets、Cognito の ID を Variables で渡す（decisions #70）。
 イメージは手元でビルドせず、GitHub Actions で作って ECR に push する（decisions #73）。
 5-5 からは、どの `cdk` コマンドにも `-c imageTag` と `-c hostedZoneId` が必要（5-3・5-4 の手順のコマンドは、当時のもの）。
 
@@ -123,7 +123,7 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
        ```
     6. もう一度 `npx cdk diff -c env=dev` を実行し、差分がない
     - RDS への接続の確認は、Spring を動かす 5-5 で行う（DB サブネットには外から入れない）
-  - **やめるときの注意**（詳しい手順は 5-6 の `docs/operations.md`）
+  - **やめるときの注意**（詳しい手順は `docs/operations.md`）
     - RDS の停止は最長7日で、過ぎると自動で起動して課金が再開する。NAT Gateway は停止できない（止めるには削除する）
     - RDS と写真バケットは RETAIN なので、`cdk destroy` では消えず課金が続く。RDS が残っていると SG・サブネット・VPC も削除できないので、先に RDS の削除保護を外して手動で削除してから、Data → Network の順に destroy する。DB サブネットグループ・写真バケット・`/aws/rds/instance/` のロググループも手動で削除する
 - [x] 5-4 `feature/ecr-image-push`: EcrStack（ECR のリポジトリ frontend・backend、RETAIN にしない）、GitHub の OIDC プロバイダーと push 用ロール（main ブランチからだけ、ECR への push だけ）、main へのマージでイメージ（prod ステージ）を作成して ECR に push するワークフロー（タグはコミットの SHA）
@@ -164,9 +164,9 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
        done
        ```
   - うまくいかないとき: 設定を直したら、Actions の画面で失敗したジョブを再実行する（push 済みのほうは飛ばされる）。「Not authorized to perform sts:AssumeRoleWithWebIdentity」は、`sub` の形式（2）かロールの ARN（4）が違う
-- [ ] 5-5 `feature/infra-app`: AppStack（ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）。ECR にイメージがある状態で、最初から希望タスク数 2 で作る
+- [x] 5-5 `feature/infra-app`: AppStack（ECS 2サービス、ALB のルールと JWT 検証、ACM（DNS 検証）、WAF、Route 53 の Alias レコード）。ECR にイメージがある状態で、最初から希望タスク数 2 で作る
   - [x] コードとテスト、`cdk synth`、空のテンプレートとの `cdk diff`（細かい設定は decisions #79）
-  - [ ] `cdk deploy` とデプロイ後の確認（下の手順。終わったら 5-5 にチェックを付ける）
+  - [x] `cdk deploy` とデプロイ後の確認（下の手順。終わったら 5-5 にチェックを付ける）
   - **deploy の手順**（人間が行う。deploy が終わった時点から課金される）
     1. PR をマージし、GitHub の Actions で「Push images」の2つのジョブが成功するのを待つ。値を変数に入れる（ホストゾーン ID は、表示された `/hostedzone/` より後ろ）
        ```bash
@@ -251,25 +251,67 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
        aws rds modify-db-instance --db-instance-identifier "$DB" --rotate-master-user-password --apply-immediately --query 'DBInstance.MasterUserSecret.SecretStatus' --output text --profile sauna-dev
        ```
     6. もう一度、deploy の手順 5 の `cdk diff` を実行し、差分がない
-    7. 全体の月額の費用の目安を見て、AWS Budgets の予算額が足りるか確認する（東京リージョン、730時間、税別。単価は AWS の公式の価格表、2026-12 時点）
+    7. 全体の月額の費用の目安（約 $193。内訳は docs/operations.md「月額の費用の目安」）を見て、AWS Budgets の予算額が足りるか確認する
+- [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（`.github/workflows/deploy.yml`）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`）
+  - [x] コードとテスト、`cdk synth`、前のテンプレートとの `cdk diff`、ワークフローの静的チェック（actionlint）（細かい設定は decisions #80）
+  - [ ] deploy・GitHub の設定・ワークフローの確認（下の手順。終わったら 5-6 にチェックを付ける）
+  - **手順**（人間が行う。1〜3 は PR のブランチを取得して行い、**3 が終わってからマージする**）
+    1. GitHub の Settings → Environments → New environment で `dev` を作る。**ロールの deploy より先に行う**（設定のない `dev` は承認なしで使えるため）
 
-       | スタック | 項目 | 計算 | 月額 |
-       |---|---|---|---|
-       | 5-3 | NAT Gateway 1台 | $0.062/時 | 約 $45 |
-       | 5-3 | NAT Gateway のパブリック IPv4 | $0.005/時 | 約 $4 |
-       | 5-3 | RDS db.t4g.micro（マルチAZ） | $0.05/時 | 約 $37 |
-       | 5-3 | RDS のストレージ（gp3 20GB、マルチAZ） | $0.276/GB | 約 $6 |
-       | 5-5 | Fargate 4タスク（nginx 2・Spring 2） | $0.05056/vCPU 時、$0.00553/GB 時 | 約 $67 |
-       | 5-5 | ALB | $0.0243/時 | 約 $18 |
-       | 5-5 | ALB のパブリック IPv4 2つ | $0.005/時 × 2 | 約 $7 |
-       | 5-5 | WAF（Web ACL と4ルール） | $5 ＋ $1 × 4 | $9 |
-       | | **合計** | | **約 $193** |
+       | 設定 | 値 |
+       |---|---|
+       | Required reviewers | 自分 |
+       | Prevent self-review | オフ（オンにすると、自分で実行したものを自分で承認できない） |
+       | Allow administrators to bypass configured protection rules | オフ |
+       | Deployment branches and tags | Selected branches and tags → `main` だけ |
+    2. デプロイ用ロールを deploy する。まず変数を入れる
+       ```bash
+       export AWS_PROFILE=sauna-dev AWS_REGION=ap-northeast-1
+       TAG=$(aws cloudformation describe-stacks --stack-name SaunaBiyori-dev-App --query "Stacks[0].Outputs[?OutputKey=='ImageTag'].OutputValue" --output text)
+       ZONE=$(aws route53 list-hosted-zones-by-name --dns-name sauna-biyori.com --max-items 1 --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')
+       echo "$TAG / $ZONE"
+       ```
+       差分を確認する。Ecr に、`[+]` が3つ（`AWS::IAM::Role`・`AWS::IAM::Policy`・`Output DeployRoleArn`）と、2つの `AWS::ECR::Repository` の `[~]`（`LifecyclePolicy` の 10 → 30）だけが出る。ほかのスタックには差分がない。違うものが出たら、deploy しないで止める
+       ```bash
+       cd infra && npm ci && npm run build && npm test
+       npx cdk diff -c env=dev -c imageTag="$TAG" -c hostedZoneId="$ZONE"
+       ```
+       ```bash
+       npx cdk deploy SaunaBiyori-dev-Ecr --exclusively -c env=dev -c imageTag="$TAG" -c hostedZoneId="$ZONE"
+       ```
+    3. GitHub の Settings → Environments → `dev` → Environment secrets に登録する（承認されたジョブだけが読める）。`AWS_ACCOUNT_ID` は、5-4 で登録した Repository の Secrets をそのまま使う。今回、Variables に追加するものはない
 
-       - 5-3 だけで約 $91、5-5 で約 $102 増える。1日あたり約 $6
-       - ほかに、使った分だけかかるもの: ALB の LCU（$0.008/時・LCU）、NAT のデータ処理（$0.062/GB）、インターネットへの転送、CloudWatch Logs、S3、ECR、WAF のリクエスト。Secrets Manager とホストゾーンは合わせて $1 ほど
-- [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（タグを指定して AppStack だけを `cdk deploy -c imageTag=<タグ> --exclusively` する。decisions #79。GitHub の Environments（`dev`）の必須レビュー担当者の承認を挟む。1つ前のタグで戻せる）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`：ECS Exec での接続、使わない期間の停止、公開終了時の削除）
-  - 検討事項: デプロイ用ロールの権限。`cdk deploy` には、ECS の更新だけより広い権限（CDK の bootstrap のロールの引き受け）が必要になる。どこまで絞れるかを決める。ホストゾーン ID は GitHub の Secrets で渡す
-  - 検討事項: ECR は新しい順に 10 個しか残さず、docs だけのマージでもイメージが増える。デプロイしないままマージを重ねると、動いているイメージが ECR から消え、ECS がタスクを起動し直せなくなる（1つ前のタグにも戻せない）。残す数を増やす、docs だけのマージではイメージを作らない、などから決める
+       | 名前 | 値 |
+       |---|---|
+       | `AWS_DEPLOY_ROLE_ARN` | 2 の最後に表示された `DeployRoleArn` |
+       | `HOSTED_ZONE_ID` | 2 の `$ZONE`（`Z` から始まる部分だけ） |
+    4. PR を main にマージし、Actions の「Push images」の2つのジョブが成功するのを待つ
+    5. **今動いている SHA で実行し、何も変わらないことを確認する**。Actions →「Deploy」→「Run workflow」で、ブランチは `main`、SHA は `1fea37f9692c8180253e6bf56d4bfa9b4eaa224d`（2 の `$TAG` と同じはず）を入れ、「Review deployments」で承認する
+       - 承認するまで始まらない
+       - サマリーの `cdk diff` が、5つのスタックとも「差分なし」
+       - デプロイ前と後の `ImageTag` が同じ
+    6. **元に戻す手順を確認する**。SHA に `2327f3b68520550de6cc1ca7a606f42662c67bfc`（5-1）を入れて、同じように実行する
+       - 5-1 と今のイメージの違いは JVM のヒープの割合だけで、マイグレーションの違いはない（次のコマンドで何も出ない）。これより前の `f445557` は、DB のパスワードのローテーションに対応していないので使わない
+         ```bash
+         git diff --name-status 2327f3b68520550de6cc1ca7a606f42662c67bfc 1fea37f9692c8180253e6bf56d4bfa9b4eaa224d -- backend/src/main/resources/db/migration
+         ```
+       - App の差分は、`AWS::ECS::TaskDefinition` 2つの置き換え、`AWS::ECS::Service` 2つの `[~]`、`Output ImageTag` の `[~]` だけ
+       - 終わったら、サマリーの「デプロイ後の ImageTag」が `2327f3b…` になり、画面が開いてログインと一覧の表示ができる
+    7. **最新の main へデプロイし直す**。4 でイメージができた最新の SHA を調べ、それを入れて実行する
+       ```bash
+       git switch main && git pull && git rev-parse HEAD
+       ```
+       - サマリーの「デプロイ後の ImageTag」が、その SHA になる
+       - docs/operations.md「スマホの実機での確認」のチェックリストを行う
+    8. 手元で差分がないことを確認する
+       ```bash
+       TAG=$(aws cloudformation describe-stacks --stack-name SaunaBiyori-dev-App --query "Stacks[0].Outputs[?OutputKey=='ImageTag'].OutputValue" --output text)
+       cd infra && npm ci && npx cdk diff -c env=dev -c imageTag="$TAG" -c hostedZoneId="$ZONE"
+       ```
+  - **うまくいかないとき**
+    - 「Not authorized to perform sts:AssumeRoleWithWebIdentity」: `AWS_DEPLOY_ROLE_ARN` が push 用のロールになっていないか、Environments の名前が `dev` かを確認する
+    - 承認を求められずに始まった: すぐに実行をキャンセルし、1 の設定を確認する
+    - 実行が始まらず待ったまま: 前の「Deploy」が承認待ちで残っていないか確認する
 
 ## 6. 運用
 - [ ] S3 にあって DB にない孤立ファイルの掃除（定期処理）（記録の削除などで S3 の削除に失敗したもの。ERROR ログ「S3 のオブジェクトを削除できませんでした」で見つかる。decisions #60）。アップロードしたがプロフィールに設定しなかった画像（`users/{id}/profile/` のうち users.profile_image_key にないもの。decisions #62）も対象
