@@ -283,7 +283,7 @@ flowchart LR
 | 対象 | 対策 |
 |---|---|
 | 認証情報 | AWS のアクセスキー、DB のパスワード、テスト用アカウントのパスワードをリポジトリに置かない。`.env` は Git の管理外 |
-| Public リポジトリ | AWS のアカウント ID、ホストゾーン ID、ロールの ARN は GitHub の Secrets、Cognito の ID は Variables に置く。PR ごとに CI で秘密情報をスキャン（gitleaks） |
+| Public リポジトリ | AWS のアカウント ID、ホストゾーン ID、ロールの ARN は GitHub の Secrets、Cognito の ID は Variables に置く。Secret scanning と Push protection を有効化 |
 | 通信 | HTTPS のみ（HTTP はリダイレクト）。ECS タスクと RDS はプライベートサブネット |
 | 入口 | WAF（一般的な攻撃、SQL インジェクション、既知の不正な入力、IP ごとのリクエスト数の制限） |
 | API | ALB と Spring の両方で JWT を検証。他人の記録は 404 にして、存在を推測させない |
