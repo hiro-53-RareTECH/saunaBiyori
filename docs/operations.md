@@ -18,11 +18,34 @@ AWS にログインした状態で、リポジトリのルートで実行する�
 ```bash
 export AWS_PROFILE=sauna-dev AWS_REGION=ap-northeast-1
 output() { aws cloudformation describe-stacks --stack-name "SaunaBiyori-dev-$1" --query "Stacks[0].Outputs[?OutputKey=='$2'].OutputValue" --output text; }
-TAG=$(output App ImageTag); CLUSTER=$(output App ClusterName); FRONTEND=$(output App FrontendServiceName); SPRING=$(output App SpringServiceName)
-DB=$(output Data DatabaseInstanceIdentifier); BUCKET=$(output Data PhotoBucketName)
+TAG=$(output App ImageTag)
 ZONE=$(aws route53 list-hosted-zones-by-name --dns-name sauna-biyori.com --max-items 1 --query 'HostedZones[0].Id' --output text | sed 's|/hostedzone/||')
-echo "$TAG / $DB"
+echo "TAG=$TAG / ZONE=$ZONE"
 ```
+`TAG` が 40桁の SHA、`ZONE` が `Z` で始まる ID になっていればよい。認証のエラーが出たら、AWS にログインし直してからやり直す。
+
+`cdk` 以外のコマンド（2〜5 の節）を使うときは、続けて次も実行する。
+```bash
+CLUSTER=$(output App ClusterName); FRONTEND=$(output App FrontendServiceName); SPRING=$(output App SpringServiceName)
+DB=$(output Data DatabaseInstanceIdentifier); BUCKET=$(output Data PhotoBucketName)
+echo "$CLUSTER / $FRONTEND / $SPRING / $DB / $BUCKET"
+```
+
+### 手元で cdk を実行する前に
+1. 上の準備で `TAG` と `ZONE` を入れる。**「Deploy」を実行した後は、同じターミナルでも `TAG` を取り直す**。古い `TAG` のまま AppStack を deploy すると、前のイメージに戻ってしまう
+   ```bash
+   TAG=$(output App ImageTag); echo "$TAG"
+   ```
+2. 最新の main にする（ブランチの変更を deploy する前の確認では、そのブランチのまま行う）。古いコードで deploy すると、インフラが前の状態に戻る
+   ```bash
+   git switch main && git pull
+   ```
+3. パッケージを入れ、差分を見る
+   ```bash
+   cd infra && npm ci
+   npx cdk diff -c env=dev -c imageTag="$TAG" -c hostedZoneId="$ZONE"
+   ```
+   何も変えていなければ、5つのスタックとも差分がない。覚えのない差分があれば、deploy しない。終わったら `cd ..` でルートに戻る
 
 `cdk` のコマンドには、どのスタックを扱うときも `-c env=dev -c imageTag="$TAG" -c hostedZoneId="$ZONE"` を付ける。`$TAG` は今動いているイメージなので、イメージは変わらない。
 

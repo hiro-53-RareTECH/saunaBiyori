@@ -43,6 +43,7 @@ CDK（TypeScript）のプロジェクト。スタックは `AuthStack`（roadmap
 - ECS サービスはデプロイのサーキットブレーカー（ロールバックあり）と ECS Exec を有効にする
 
 ## コマンド（infra/ で実行）
+- 実行前の準備（`AWS_PROFILE`、`imageTag` と `hostedZoneId` の値の取得）: docs/operations.md「準備」
 - 初回・package.json が変わったら: `npm ci`
 - 型チェック: `npm run build`
 - 差分確認: `npx cdk diff -c env=dev -c imageTag=<SHA> -c hostedZoneId=<ID>` / テンプレート生成: `npx cdk synth`（`-c` は同じ）
