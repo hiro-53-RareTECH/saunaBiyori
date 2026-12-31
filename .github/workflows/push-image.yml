@@ -1,5 +1,5 @@
 # main へのマージで、本番用（prod ステージ）のイメージを作って ECR に push する（docs/decisions.md #69・#73・#77）
-# push するだけで、動いているアプリは変わらない。デプロイは別のワークフローで行う（roadmap 5-6）
+# push するだけで、動いているアプリは変わらない。デプロイは別のワークフロー（deploy.yml）で行う
 # push 用ロールは main ブランチの実行だけが引き受けられる（infra/lib/ecr-stack.ts）。ほかのブランチや environment を付けたジョブでは使えない
 name: Push images
 
@@ -81,7 +81,7 @@ jobs:
           # アカウント ID は Secrets から渡し、ログで伏せ字にする
           tags: ${{ secrets.AWS_ACCOUNT_ID }}.dkr.ecr.${{ env.AWS_REGION }}.amazonaws.com/${{ env.REPOSITORY }}:${{ github.sha }}
           build-args: ${{ matrix.build-args }}
-          # 付けると1回の push で ECR に複数の項目ができ、「新しい順に 10 個」の数が合わなくなる
+          # 付けると1回の push で ECR に複数の項目ができ、「新しい順に 30 個」の数が合わなくなる
           provenance: false
           # キャッシュは CI（ci.yml の docker ジョブ）が作ったものを読むだけ
           cache-from: type=gha,scope=${{ matrix.app }}

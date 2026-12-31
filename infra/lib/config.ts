@@ -45,9 +45,16 @@ export const DOMAIN_NAME = 'sauna-biyori.com';
 export const APP_ORIGIN = `https://${DOMAIN_NAME}`;
 
 /**
- * main ブランチで動く GitHub Actions の OIDC トークンの `sub`（docs/decisions.md #77）。
+ * GitHub Actions の OIDC トークンの `sub` のうち、このリポジトリを表す部分（docs/decisions.md #77）。
  * 2026-07-15 以降に作られたリポジトリでは、所有者とリポジトリの名前に変わらない数値 ID が付く。
  * `repo:所有者/名前:ref:...` の古い形式では一致しない。ID は GitHub の API で誰でも見られる値
  */
-export const GITHUB_MAIN_SUBJECT =
-  'repo:hiro-53-RareTECH@194663299/saunaBiyori@1493845438:ref:refs/heads/main';
+const GITHUB_REPOSITORY = 'repo:hiro-53-RareTECH@194663299/saunaBiyori@1493845438';
+
+/** main ブランチの実行（environment を付けていないジョブ） */
+export const GITHUB_MAIN_SUBJECT = `${GITHUB_REPOSITORY}:ref:refs/heads/main`;
+
+/** GitHub の Environments を付けたジョブ。どのブランチの実行かは `sub` に入らない（docs/decisions.md #80） */
+export function githubEnvironmentSubject(envName: EnvName): string {
+  return `${GITHUB_REPOSITORY}:environment:${envName}`;
+}

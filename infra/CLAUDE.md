@@ -11,9 +11,9 @@ CDK（TypeScript）のプロジェクト。スタックは `AuthStack`（roadmap
 - `NetworkStack` VPC、NAT Gateway、S3ゲートウェイ型エンドポイント、VPC Flow Logs、Spring の SG（RDS の SG が参照するためここで作る。8080 の許可は AppStack で足す）。AZ は `lib/config.ts` に固定し、`availabilityZones` を上書きして lookup を防ぐ
 - `AuthStack` Cognito ユーザープール、アプリクライアント（クライアントシークレットなし、SRP のみ、OAuth なし）。出力 `UserPoolId`・`UserPoolClientId` を `.env` に記入する。メールアドレス変更は確認まで元のアドレスを保つ（`keepOriginal`。マイページが前提にしている。docs/decisions.md #63）
 - `DataStack` RDS for PostgreSQL、Secrets Manager（RDS が管理するシークレット、自動ローテーション。docs/decisions.md #75）、写真用S3バケット（プロフィール画像も同じバケットの `users/{id}/profile/`）
-- `EcrStack` ECR のリポジトリ（frontend・backend）、GitHub Actions 用の OIDC プロバイダーとロール。ECR は RETAIN にしない（`removalPolicy: DESTROY` と `emptyOnDelete: true` で、スタックの削除と一緒にイメージごと消す。イメージは CI で作り直せる。docs/decisions.md #73）。push 時にスキャン、タグは上書き禁止、新しい順に 10 個だけ残す（#77）。リポジトリ名は `.github/workflows/push-image.yml` でも使うので、変えるときは両方を直す
+- `EcrStack` ECR のリポジトリ（frontend・backend）、GitHub Actions 用の OIDC プロバイダーとロール。ECR は RETAIN にしない（`removalPolicy: DESTROY` と `emptyOnDelete: true` で、スタックの削除と一緒にイメージごと消す。イメージは CI で作り直せる。docs/decisions.md #73）。push 時にスキャン、タグは上書き禁止、新しい順に 30 個だけ残す（#77・#80）。リポジトリ名は `.github/workflows/push-image.yml` でも使うので、変えるときは両方を直す
   - push 用ロール: main ブランチのワークフローからだけ引き受けられ、ECR への push だけ許可。信頼ポリシーの `sub` は数値 ID の入った形式（`lib/config.ts` の `GITHUB_MAIN_SUBJECT`。docs/decisions.md #77）
-  - デプロイ用ロール: Environment `dev` のジョブからだけ引き受けられ、AppStack の `cdk deploy` に必要な権限だけ許可（5-6 で範囲を決める）
+  - デプロイ用ロール: Environment `dev` のジョブからだけ引き受けられ、CDK の bootstrap のロール（`cdk-hnb659fds-*`）の引き受けだけ許可。CloudFormation や ECS の権限を直接付けない（docs/decisions.md #80）。使うのは `.github/workflows/deploy.yml`
 - `AppStack` ECSクラスター、サービス2つ（nginx・Spring、希望タスク数 2）、ALB、ACM（DNS 検証）、WAF、Route 53 の Alias レコード（A だけ。sauna-biyori.com そのものに付けるため CNAME は使えない）。イメージのタグは `-c imageTag` で受け取り、デプロイもこのスタックの `cdk deploy` で行う（docs/decisions.md #79）。Cognito の ID は AuthStack が書いた SSM パラメータから読む
 - スタック間の参照は weak（`Fn::GetStackOutput`）。Export と違い、使われている Output の変更・削除が止められない（docs/architecture.md「IaC・デプロイ」）
 
@@ -25,9 +25,10 @@ CDK（TypeScript）のプロジェクト。スタックは `AuthStack`（roadmap
 - ホストゾーンは `HostedZone.fromHostedZoneAttributes`（ホストゾーン ID とドメイン名 `sauna-biyori.com`）で参照する
 
 ## 決まりごと
-- AWSリソースは必ずCDKで作る。コンソールで手作業の変更をしない。例外は次の2つだけ
+- AWSリソースは必ずCDKで作る。コンソールで手作業の変更をしない。例外は次の3つだけ
   - Route 53 のホストゾーン（作り直すとネームサーバーが変わり、お名前.com の設定をやり直すことになるため。CDK では作らず ID で参照する。docs/decisions.md #68）
   - AWS Budgets の予算アラート（開発者がコンソールで設定する。5-3 の `cdk deploy` の前提条件）
+  - 使わない期間に ECS の希望タスク数を 0 にし、RDS を停止する操作（docs/operations.md）
 - `cdk deploy` と `cdk destroy` は自分で実行しない。`cdk diff` の結果を見せ、実行は人間かCIが行う
 - RDS・Cognitoユーザープール・写真用S3バケットには `removalPolicy: RETAIN`（作り直すとデータや Cognito の sub が消える）
 - NAT Gateway は 1a に1台だけ（`natGateways: 1`）。AZ ごとに増やさない（docs/decisions.md #16）

@@ -48,5 +48,5 @@ React + Vite（フロント）、Spring Boot（API）、PostgreSQL、Amazon Cogn
 | Linux で backend が `'/app' does not exist, can't be written to` で止まる | コンテナは UID 1000 のユーザーで動き、マウントしたフォルダに書き込みます。`id -u` が 1000 のユーザーで clone してください（`sudo git clone` しない）。詳しくは docs/dev-environment.md の「ファイルの持ち主」 |
 
 ## ドキュメント
-- 仕様: `docs/`（API: api.md、テーブル: er.md、画面: screens.md、開発環境: dev-environment.md、AWS: architecture.md）
+- 仕様: `docs/`（API: api.md、テーブル: er.md、画面: screens.md、開発環境: dev-environment.md、AWS: architecture.md、運用: operations.md）
 - Claude Code 向けの指示: `CLAUDE.md`

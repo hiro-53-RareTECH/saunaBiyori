@@ -117,23 +117,24 @@ VPC: 10.0.0.0/16
 
 ## IaC・デプロイ
 - AWS CDK（TypeScript）で全リソースを管理（infra/CLAUDE.md）。例外は Route 53 のホストゾーンと AWS Budgets（コンソールで作成。decisions #68・#71）
-- ECR は AppStack と別の `EcrStack`。RETAIN にせず、スタックの削除と一緒にイメージごと消す（decisions #73）。push 時に脆弱性スキャンを行い、タグは上書き禁止、新しい順に 10 個だけ残す（decisions #77）
+- ECR は AppStack と別の `EcrStack`。RETAIN にせず、スタックの削除と一緒にイメージごと消す（decisions #73）。push 時に脆弱性スキャンを行い、タグは上書き禁止、新しい順に 30 個だけ残す（decisions #77・#80）
 - GitHub Actions（AWSへは OIDC で認証。アクセスキーは保存しない）
   1. PR ごと: frontend の lint・型チェック・テスト、backend のテスト、Docker イメージのビルド
   2. main にマージ（`push-image.yml`）: frontend・backend それぞれ Docker イメージ（prod ステージ）を作成 → ECR に push（タグはコミットのSHA）。動いているアプリは変わらない。イメージは手元ではビルドしない（decisions #73）
-  3. デプロイ: デプロイ用ワークフローを手動で実行（タグを指定）→ GitHub Environments（`dev`）の必須レビュー担当者の承認 → AppStack を `-c imageTag=<タグ>` を変えて `cdk deploy`（ECS サービスが更新される。decisions #79）。ローリング更新、サーキットブレーカー有効。戻すときは1つ前のタグで実行し直す。AWS の環境は dev の1つだけ（decisions #66・#69）
-  4. OIDC のロールは2つ: push 用（main ブランチのワークフローからだけ、ECR への push だけ）と、デプロイ用（Environment `dev` のジョブからだけ）。アカウント ID・ロールの ARN は GitHub の Secrets（ログで伏せ字になる）、Cognito の ID は Variables で渡す（decisions #70）
-  5. infra に変更があるときだけ `cdk deploy`（人間が実行する）
+  3. デプロイ: デプロイ用ワークフロー（`deploy.yml`）を main で手動で実行（タグを指定）→ GitHub Environments（`dev`）の必須レビュー担当者の承認 → AppStack を `-c imageTag=<タグ>` を変えて `cdk deploy`（ECS サービスが更新される。decisions #79）。ワークフローが更新するのは AppStack だけ（`--exclusively`）。ローリング更新、サーキットブレーカー有効。戻すときは1つ前のタグで実行し直す（DB は戻らない。docs/operations.md）。AWS の環境は dev の1つだけ（decisions #66・#69）
+  4. OIDC のロールは2つ: push 用（main ブランチのワークフローからだけ、ECR への push だけ）と、デプロイ用（Environment `dev` のジョブからだけ、CDK の bootstrap のロール `cdk-hnb659fds-*` の引き受けだけ。decisions #80）。アカウント ID・ロールの ARN・ホストゾーン ID は GitHub の Secrets（ログで伏せ字になる）、Cognito の ID は Variables で渡す（decisions #70）
+  5. AppStack 以外のスタックに変更があるときだけ、手元で `cdk deploy`（人間が実行する）
   6. Flyway のマイグレーションは Spring の起動時に実行
 - **スタック間の値の受け渡し**: 使っている値を、作った側のスタックで変えたり消したりしない
   - CDK が作る Output（名前が `PublishOutput` で始まる）を、使う側が `Fn::GetStackOutput` で読む（`cdk.json` の `defaultCrossStackReferences: weak`）。CloudFormation の Export とは違い、**使われている間も変更・削除が止められない**。消すと、次に使う側を deploy したときに失敗する。値だけ変えると、使う側を deploy し直すまで古い値のままになる
   - 値を変えるときは、作る側 → 使う側（AppStack）の順に両方 deploy する。やめるときは、使う側を先に deploy・削除する
+  - 値だけが変わったときは AppStack のテンプレートは変わらないので、`cdk diff` に差分が出ないことがある。deploy の後に、新しい値が使われているか確認する
   - Cognito の ID は、AuthStack が SSM パラメータ（`/sauna-biyori/dev/cognito/...`）に書き、AppStack が deploy のときに読む。これも削除は止められない
 - ブランチ・PR の運用は docs/git-strategy.md
 
 ## コストの注意（短期公開用）
 - 時間単位で常にかかるもの: ALB、NAT Gateway、RDS マルチAZ（2台分）、Fargate タスク4つ、WAF
-- 使わない期間は ECS の希望タスク数を0にし、RDS を停止する。公開を終えたら環境ごと削除する（RETAIN のリソースは手動で削除）
+- 使わない期間は ECS の希望タスク数を0にし、RDS を停止する。公開を終えたら環境ごと削除する（RETAIN のリソースは手動で削除）。手順と費用の目安は docs/operations.md
 - AWS Budgets で予算アラートを設定する
 
 ## ローカル開発
