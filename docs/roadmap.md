@@ -252,9 +252,9 @@ AWS に作る環境は dev の1つだけで、https://sauna-biyori.com で公開
        ```
     6. もう一度、deploy の手順 5 の `cdk diff` を実行し、差分がない
     7. 全体の月額の費用の目安（約 $193。内訳は docs/operations.md「月額の費用の目安」）を見て、AWS Budgets の予算額が足りるか確認する
-- [ ] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（`.github/workflows/deploy.yml`）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`）
+- [x] 5-6 `feature/deploy-workflow`: 手動実行のデプロイ用ワークフロー（`.github/workflows/deploy.yml`）、デプロイ用ロール（Environment `dev` のジョブからだけ）、運用の手順（`docs/operations.md`）
   - [x] コードとテスト、`cdk synth`、前のテンプレートとの `cdk diff`、ワークフローの静的チェック（actionlint）（細かい設定は decisions #80）
-  - [ ] deploy・GitHub の設定・ワークフローの確認（下の手順。終わったら 5-6 にチェックを付ける）
+  - [x] deploy・GitHub の設定・ワークフローの確認（下の手順。終わったら 5-6 にチェックを付ける）
   - **手順**（人間が行う。1〜3 は PR のブランチを取得して行い、**3 が終わってからマージする**）
     1. GitHub の Settings → Environments → New environment で `dev` を作る。**ロールの deploy より先に行う**（設定のない `dev` は承認なしで使えるため）
 
