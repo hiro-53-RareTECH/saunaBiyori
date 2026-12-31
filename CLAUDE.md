@@ -13,6 +13,7 @@ React（SPA、CSR）＋ Spring Boot（REST API）＋ Amazon Cognito（認証）�
   - `decisions.md` 決定事項とその理由、docs と実装の食い違いの記録 / `roadmap.md` 実装の順番と進捗
   - `operations.md` 運用の手順（デプロイ・元に戻す・ログ・費用を下げる・片付け）
   - `git-strategy.md` ブランチ・コミット・PR・デプロイの運用
+  - `handson/` 復習用の教材（仕様ではない）
 - `README.md`: レビュー者向けの起動手順。起動方法を変えたら README も更新する
 
 ## バージョン（変えるときは、下の場所とこの表を同時に更新する。イメージのタグに `latest` は使わない）
