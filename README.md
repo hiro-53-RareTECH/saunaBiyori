@@ -57,7 +57,7 @@
 | 写真 | S3 の署名付き URL で、ブラウザと S3 が直接やり取りする | 大きなファイルを Spring に通さない。バケットは非公開のまま、本人の写真だけを短時間見せられる |
 | 実行環境 | ECS on Fargate（nginx と Spring の2サービス、各2タスク） | 開発環境の Docker をそのまま使え、サーバーの管理が不要 |
 | 可用性 | 2つの AZ に ECS タスクを配置、RDS は Multi-AZ | 片方の AZ が止まってもサービスを続けられる（学習のため、短期公開でもこの構成にした） |
-| IaC | AWS CDK（TypeScript）。スタックを役割ごとに分割 | すべてのリソースをコードで管理し、差分を確認してから反映する |
+| IaC | AWS CDK（TypeScript）。スタックを役割ごとに分割 | ホストゾーンと予算アラート（AWS Budgets）を除くリソースをコードで管理し、差分を確認してから反映する |
 | デプロイ | main へのマージでイメージを作り、本番へのデプロイは手動（承認あり） | イメージの作成と本番への反映を分け、反映のタイミングを自分で決める。前の SHA を指定すれば戻せる |
 
 設計の判断の経緯は [docs/decisions.md](docs/decisions.md) に番号つきで残しています。
@@ -121,8 +121,10 @@ sequenceDiagram
     S-->>B: 404
     B->>A: POST /api/profile（username）
     S->>D: users を作成
+    S-->>B: 201 プロフィール
+  else 2回目以降
+    S-->>B: 200 プロフィール
   end
-  S-->>B: 200 プロフィール
 ```
 
 - 新規登録は `signUp` → メールの確認コードで `confirmSignUp` → `autoSignIn` でそのままログインします。
@@ -151,7 +153,7 @@ sequenceDiagram
 ```
 
 - 表示するときは、Spring が所有者を確認してから、署名付き URL（GET、1時間有効）を発行します。
-- 記録に使われなかった写真（24時間以上 PENDING のままなど）は、定期処理で DB と S3 から削除します。ECS のタスクが2つあっても、同じ写真を2回消して問題がないように作っています。
+- 記録に使われなかった写真（PENDING のまま、またはどの記録にも紐づかないまま、作成から24時間たったもの）は、1日1回の定期処理で DB と S3 から削除します。ECS の2つのタスクで同時に動いても問題がないように作っています。
 
 ---
 
@@ -161,7 +163,7 @@ sequenceDiagram
 erDiagram
   users ||--o{ sauna_records : "記録する"
   users ||--o{ sauna_photos : "アップロードする"
-  sauna_records ||--o{ sauna_photos : "写真（最大5枚）"
+  sauna_records |o--o{ sauna_photos : "写真（最大5枚）"
   users {
     BIGINT id PK
     UUID cognito_sub UK
@@ -221,7 +223,7 @@ erDiagram
 | 区分 | リソース | ポイント |
 |---|---|---|
 | ネットワーク | VPC（2 AZ）、パブリック・App・DB の3種類のサブネット | ECS タスクと RDS はプライベートサブネットに置き、インターネットから直接届かない |
-| 外向き通信 | NAT Gateway（1台）、S3 のゲートウェイ型 VPC エンドポイント | NAT は費用を抑えるため1台（学習用として許容）。ECR のイメージ本体と写真の通信は無料の S3 エンドポイントを通す |
+| 外向き通信 | NAT Gateway（1台）、S3 のゲートウェイ型 VPC エンドポイント | NAT は費用を抑えるため1台（学習用として許容）。ECR のイメージ本体の取得と、Spring からの写真の操作（存在確認・削除）は無料の S3 エンドポイントを通す |
 | 入口 | Route 53（A レコード、Alias）、ACM、WAF、ALB | HTTP は HTTPS へリダイレクト。WAF は AWS のマネージドルールと、IP ごとのリクエスト数の制限 |
 | アプリ | ECS on Fargate（nginx・Spring、各2タスク） | サーキットブレーカー（失敗したら自動で元に戻す）、ECS Exec、ログは CloudWatch Logs に1か月 |
 | データ | RDS PostgreSQL（Multi-AZ）、S3（非公開） | DB のパスワードは RDS が Secrets Manager で管理し、自動でローテーションする |
@@ -231,13 +233,13 @@ erDiagram
 
 | スタック | 内容 |
 |---|---|
-| `SaunaBiyori-dev-Network` | VPC、サブネット、NAT Gateway、VPC エンドポイント、セキュリティグループ |
+| `SaunaBiyori-dev-Network` | VPC、サブネット、NAT Gateway、VPC エンドポイント、Spring のセキュリティグループ（ほかのセキュリティグループは、使うスタックで作る） |
 | `SaunaBiyori-dev-Data` | RDS、写真の S3 バケット |
 | `SaunaBiyori-dev-Auth` | Cognito ユーザープール（ID は SSM パラメータストアに書き、App が読む） |
 | `SaunaBiyori-dev-Ecr` | ECR（frontend・backend）、GitHub Actions 用の OIDC プロバイダーとロール |
 | `SaunaBiyori-dev-App` | ECS、ALB、ACM、WAF、Route 53 のレコード |
 
-Route 53 のホストゾーンは手動で作成し、CDK からは ID で参照しています（ドメインの登録とネームサーバーの設定は CDK の外で行うため）。
+Route 53 のホストゾーンは手動で作成し、CDK からは ID で参照しています（作り直すとネームサーバーが変わり、ドメイン側の設定もやり直しになるため）。
 
 ### 工夫したところ
 
@@ -261,7 +263,7 @@ flowchart LR
 | 段階 | 内容 |
 |---|---|
 | ブランチ | GitHub Flow（`main` と作業用ブランチだけ）。main は保護し、PR と CI の成功（`ci-ok`）が必須 |
-| CI | frontend・backend の lint・型チェック・テスト、本番用イメージのビルド、infra のテストと `cdk synth` |
+| CI | frontend の lint・型チェック・テスト、backend のテスト、本番用イメージのビルド、infra の型チェック・テスト・`cdk synth`、秘密情報のスキャン（gitleaks） |
 | イメージの作成 | main へのマージで、frontend・backend のイメージを ECR に push（タグはコミットの SHA） |
 | デプロイ | GitHub Actions の手動実行（SHA を入力）→ Environments の `dev` で承認 → AppStack を `cdk deploy -c imageTag=<SHA>` で更新 |
 | 元に戻す | 前の SHA を指定して、同じワークフローを実行する |
@@ -281,7 +283,7 @@ flowchart LR
 | 対象 | 対策 |
 |---|---|
 | 認証情報 | AWS のアクセスキー、DB のパスワード、テスト用アカウントのパスワードをリポジトリに置かない。`.env` は Git の管理外 |
-| Public リポジトリ | AWS のアカウント ID、ホストゾーン ID、ロールの ARN は GitHub の Secrets、Cognito の ID は Variables に置く。Secret scanning と Push protection を有効化 |
+| Public リポジトリ | AWS のアカウント ID、ホストゾーン ID、ロールの ARN は GitHub の Secrets、Cognito の ID は Variables に置く。PR ごとに CI で秘密情報をスキャン（gitleaks） |
 | 通信 | HTTPS のみ（HTTP はリダイレクト）。ECS タスクと RDS はプライベートサブネット |
 | 入口 | WAF（一般的な攻撃、SQL インジェクション、既知の不正な入力、IP ごとのリクエスト数の制限） |
 | API | ALB と Spring の両方で JWT を検証。他人の記録は 404 にして、存在を推測させない |
@@ -324,7 +326,7 @@ DB、S3 互換ストレージ（SeaweedFS）、backend、frontend をすべて�
 
 | 症状 | 対処 |
 |---|---|
-| ポートが使われていると出る | `docker-compose.yml` の `ports` に書かれたポートを使っている、ほかのアプリを止める |
+| ポートが使われていると出る | `compose.yaml` の `ports` に書かれたポートを使っている、ほかのアプリを止める |
 | 画面は出るが API がエラー | `docker compose logs backend` でエラーを確認 |
 | 最初からやり直したい | `docker compose down -v` → `docker compose up --build` |
 
@@ -356,7 +358,7 @@ DB、S3 互換ストレージ（SeaweedFS）、backend、frontend をすべて�
 - NAT Gateway は1台なので、その AZ が止まると外向きの通信（イメージの取得、ログの送信など）が止まります。本番運用なら AZ ごとに置きます。
 - 環境は `dev` の1つだけです（学習用・短期公開のため）。
 - 本番へのデプロイで戻せるのはイメージだけで、DB のスキーマは戻りません。マイグレーションは、1つ前のバージョンのアプリでも動く形（列の追加を先に、削除は次のリリースで）にしています。
-- 費用は、常時動かすと月に数百ドル規模です（ALB、NAT Gateway、RDS Multi-AZ、Fargate など）。使わない期間の止め方は [docs/operations.md](docs/operations.md) にあります。
+- 費用は、常時動かすと月に約 $193 が目安です（税別、2026-12 時点の単価。ALB、NAT Gateway、RDS Multi-AZ、Fargate など）。内訳と、使わない期間の止め方は [docs/operations.md](docs/operations.md) にあります。
 
 ---
 
